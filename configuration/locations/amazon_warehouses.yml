@@ -255,6 +255,9 @@
 - :osm_id: way/1554368145
   :lat: 39.9558148
   :lng: -91.3454862
+- :osm_id: way/1573834165
+  :lat: 34.0613452
+  :lng: -118.19014
 - :osm_id: way/160978410
   :ref: WWI2
   :name: Amazon Delivery WWI2
@@ -438,8 +441,8 @@
   :city: Anchorage
   :province: AK
   :postal_code: '99518'
-  :lat: 61.1671025
-  :lng: -149.8698059
+  :lat: 61.1671104
+  :lng: -149.8696029
 - :osm_id: way/116072941
   :ref: WFB1
   :name: Amazon Delivery Station WFB1
@@ -2452,6 +2455,16 @@
   :postal_code: '43162'
   :lat: 39.9513254
   :lng: -83.3177745
+- :osm_id: way/1302943523
+  :ref: DCL9
+  :name: Amazon DCL9
+  :address1: 10575 Memphis Avenue
+  :street_key: 10575 memphis ave
+  :city: Brooklyn
+  :province: OH
+  :postal_code: '44144'
+  :lat: 41.4402185
+  :lng: -81.7615745
 - :osm_id: way/947031251
   :ref: OKC5
   :name: Amazon OKC5
