@@ -326,7 +326,7 @@ module FreightKit
     def initialize(credentials, customer_location: nil, tariff: nil)
       credentials = [credentials] if credentials.is_a?(Credential)
 
-      if credentials.map(&:class).uniq != [Credential]
+      if !credentials.is_a?(Array) || credentials.any? { |credential| !credential.is_a?(Credential) }
         message = "#{name}#new: `credentials` must be a Credential or Array of Credential"
         raise ArgumentError, message
       end
