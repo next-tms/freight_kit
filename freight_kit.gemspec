@@ -14,6 +14,7 @@ Gem::Specification.new do |spec|
   spec.files = Dir['[A-Z]*'] + Dir['configuration/*/*.yml'] + Dir['lib/**/*'] + Dir['schemas/*'] + Dir['test/**/*']
   spec.require_paths = ['lib']
 
+  spec.add_development_dependency('factory_bot', '~> 6.7.0')
   spec.add_development_dependency('faker', '~> 3.8.0')
   spec.add_development_dependency('rake', '~> 13.4.2')
   spec.add_development_dependency('redcarpet', '~> 3.6.0') # for yard
