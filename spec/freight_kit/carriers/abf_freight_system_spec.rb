@@ -208,4 +208,96 @@ describe FreightKit::Carriers::ABFFreightSystem do
       it { expect(params['Acc_OD']).to(eq('Y')) }
     end
   end
+
+  describe '#pod' do
+    subject(:document_response) { carrier.pod(pro) }
+
+    let(:first_page) { instance_double(FreightKit::HTTPClient::Response, body: 'PNG', code: 200, content_type: 'image/png') }
+    let(:list) { instance_double(FreightKit::HTTPClient::Response, parsed_response: MultiXML.parse(xml)) }
+    let(:pro) { '150500205' }
+    let(:second_page) { instance_double(FreightKit::HTTPClient::Response, body: '%PDF', code: 200, content_type: 'application/pdf') }
+    let(:url) { URI.parse(carrier.last_request[:url]) }
+
+    let(:parts) do
+      [
+        FreightKit::DocumentResponse::Part.new(content_type: 'image/png', data: 'PNG'),
+        FreightKit::DocumentResponse::Part.new(content_type: 'application/pdf', data: '%PDF')
+      ]
+    end
+
+    let(:params) do
+      { 'APP_ID' => tms_credential.api_key, 'DocType' => 'DR', 'ID' => broker_credential.username, 'RefNum' => pro, 'RefType' => 'A' }
+    end
+
+    let(:xml) do
+      <<~XML
+        <ABF>
+          <DOCUMENTS>
+            <DOCUMENT><TYPE>BOL</TYPE><PAGES><PAGE>https://apps.abf.com/work/bol.png</PAGE></PAGES></DOCUMENT>
+            <DOCUMENT>
+              <TYPE>DR</TYPE>
+              <PAGES><PAGE>https://apps.abf.com/work/dr1.png</PAGE><PAGE>https://apps.abf.com/work/dr2.png</PAGE></PAGES>
+            </DOCUMENT>
+          </DOCUMENTS>
+          <NUMERRORS>0</NUMERRORS>
+        </ABF>
+      XML
+    end
+
+    before do
+      allow(FreightKit::HTTPClient).to(receive(:get).and_return(list, first_page, second_page))
+      document_response
+    end
+
+    it { expect(FreightKit::HTTPClient).to(have_received(:get).with('https://apps.abf.com/work/dr1.png', proxy_url: nil)) }
+    it { expect(FreightKit::HTTPClient).to(have_received(:get).with('https://apps.abf.com/work/dr2.png', proxy_url: nil)) }
+    it { expect(document_response).to(have_attributes(error: nil, parts:)) }
+    it { expect(Rack::Utils.parse_query(url.query)).to(eq(params)) }
+    it { expect(url.path).to(eq('/xml/docretxml.asp')) }
+
+    context 'when a page fails to download' do
+      subject(:document_response) { nil }
+
+      let(:second_page) { instance_double(FreightKit::HTTPClient::Response, body: 'Gone', code: 404) }
+
+      it { expect { carrier.pod(pro) }.to(raise_error(FreightKit::HTTPError)) }
+    end
+
+    context 'without the document' do
+      let(:xml) { '<ABF><DOCUMENTS><DOCUMENT><TYPE>BOL</TYPE><PAGES><PAGE>https://apps.abf.com/work/bol.png</PAGE></PAGES></DOCUMENT></DOCUMENTS><NUMERRORS>0</NUMERRORS></ABF>' }
+
+      it { expect(document_response).to(have_attributes(error: be_a(FreightKit::DocumentNotFoundError), parts: [])) }
+    end
+
+    {
+      '3' => FreightKit::ResponseError,
+      '9' => FreightKit::DocumentNotFoundError,
+      '15' => FreightKit::ShipmentNotFoundError,
+      '93' => FreightKit::InvalidCredentialsError
+    }.each do |code, error|
+      context "with error code #{code}" do
+        let(:xml) { "<ABF><ERRORS><ERRORCODE>#{code}</ERRORCODE><ERRORMESSAGE>Oops</ERRORMESSAGE></ERRORS><NUMERRORS>1</NUMERRORS></ABF>" }
+
+        it { expect(document_response.error).to(be_a(error).and(have_attributes(message: 'Oops'))) }
+        it { expect(FreightKit::HTTPClient).to(have_received(:get).once) }
+      end
+    end
+  end
+
+  describe '#scanned_bol' do
+    subject(:document_response) { carrier.scanned_bol('150500205') }
+
+    let(:download) { instance_double(FreightKit::HTTPClient::Response, body: 'PNG', code: 200, content_type: 'image/png') }
+    let(:list) { instance_double(FreightKit::HTTPClient::Response, parsed_response: MultiXML.parse(xml)) }
+    let(:xml) { '<ABF><DOCUMENTS><DOCUMENT><TYPE>BOL</TYPE><PAGES><PAGE>https://apps.abf.com/work/bol.png</PAGE></PAGES></DOCUMENT></DOCUMENTS><NUMERRORS>0</NUMERRORS></ABF>' }
+
+    before do
+      allow(FreightKit::HTTPClient).to(receive(:get).and_return(list, download))
+      document_response
+    end
+
+    it { expect(FreightKit::HTTPClient).to(have_received(:get).with('https://apps.abf.com/work/bol.png', proxy_url: nil)) }
+    it { expect(document_response.parts).to(eq([FreightKit::DocumentResponse::Part.new(content_type: 'image/png', data: 'PNG')])) }
+    it { expect(Rack::Utils.parse_query(URI.parse(carrier.last_request[:url]).query)).to(include('DocType' => 'BOL')) }
+  end
 end

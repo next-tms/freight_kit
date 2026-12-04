@@ -114,7 +114,11 @@ module FreightKit
         def website_url = 'https://arcb.com'
       end
 
-      API = { domain: 'www.abfs.com', endpoints: { rates: '/xml/aquotexml.asp' }, methods: { rates: 'GET' } }.freeze
+      API = {
+        domain: 'www.abfs.com',
+        endpoints: { documents: '/xml/docretxml.asp', rates: '/xml/aquotexml.asp' },
+        methods: { documents: 'GET', rates: 'GET' }
+      }.freeze
       DELIVERY_LIMITED_ACCESS_TYPES = {
         airport_delivery: 'O',
         amusement_park_delivery: 'O',
@@ -141,6 +145,8 @@ module FreightKit
         university_delivery: 'O',
         utility_site_delivery: 'O'
       }.freeze
+      DOCUMENT_ERRORS = { '9' => DocumentNotFoundError, '15' => ShipmentNotFoundError, '93' => InvalidCredentialsError }.freeze
+      DOCUMENT_TYPES = { bol: 'BOL', pod: 'DR' }.freeze
       PACKAGE_TYPES = {
         box: 'BX',
         bundle: 'BDL',
@@ -183,6 +189,9 @@ module FreightKit
 
       # Documents
 
+      def pod(tracking_number) = document(:pod, tracking_number)
+      def scanned_bol(tracking_number) = document(:bol, tracking_number)
+
       # Pickups
 
       # Rates
@@ -203,6 +212,18 @@ module FreightKit
       # Tracking
 
       protected
+
+      def build_document_request(type, tracking_number)
+        params = {
+          'APP_ID' => fetch_credential(:api_key)&.api_key,
+          'DocType' => DOCUMENT_TYPES.fetch(type),
+          'ID' => fetch_credential(:api).username,
+          'RefNum' => tracking_number,
+          'RefType' => 'A'
+        }
+
+        build_request(:documents, { params: params.compact })
+      end
 
       def build_rate_request(shipment:)
         broker_credential = fetch_credential(:api)
@@ -382,7 +403,32 @@ module FreightKit
                      HTTPClient.get(url, headers:, proxy_url:)
                    end
 
-        response.deep_transform_keys! { |key| key.downcase.to_sym }[:abf] if response&.parsed_response
+        response&.parsed_response&.deep_transform_keys! { |key| key.downcase.to_sym }&.dig(:abf)
+      end
+
+      # ABF lists one URL per page, which downloads without credentials, so each page becomes a part.
+      def document(type, tracking_number)
+        response = commit(build_document_request(type, tracking_number))
+        document_response = DocumentResponse.new(request: last_request, response:)
+
+        if response[:numerrors].to_i.positive?
+          error = response.dig(:errors, :errorcode)
+          message = response.dig(:errors, :errormessage)
+          return document_response.tap { |item| item.error = DOCUMENT_ERRORS.fetch(error, ResponseError).new(message) }
+        end
+
+        document = Array.wrap(response.dig(:documents, :document)).find { |item| item[:type] == DOCUMENT_TYPES[type] }
+        urls = Array.wrap(document&.dig(:pages, :page)).compact_blank
+        return document_response.tap { |item| item.error = DocumentNotFoundError.new } if urls.empty?
+
+        document_response.tap { |item| item.parts = urls.map { |url| download(url) } }
+      end
+
+      def download(url)
+        response = HTTPClient.get(url, proxy_url:)
+        raise HTTPError.new(body: response.body, code: response.code) unless response.code == 200
+
+        DocumentResponse::Part.new(content_type: response.content_type, data: response.body)
       end
 
       def parse_rate_response(shipment:, response:)
