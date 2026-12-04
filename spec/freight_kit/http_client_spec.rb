@@ -17,6 +17,7 @@ describe FreightKit::HTTPClient do
       '/etag' => [200, { 'Cache-Control' => 'no-cache', 'Content-Type' => 'application/json', 'ETag' => '"v1"' }, json],
       '/fresh' => [200, stale_headers, json],
       '/limited' => [429, { 'Retry-After' => '0' }, ''],
+      '/login' => [302, { 'Location' => '/etag', 'Set-Cookie' => 'session=abc; Path=/' }, ''],
       '/padded' => [429, { 'Retry-After' => '061' }, ''],
       '/slow' => [200, { 'Content-Type' => 'application/json' }, json],
       '/slowed' => [429, { 'Retry-After' => '1' }, ''],
@@ -89,6 +90,38 @@ describe FreightKit::HTTPClient do
     it { expect(described_class.get("#{url}/zstd").parsed_response).to(eq('ok' => true)) }
     it { expect(described_class.get("#{url}/xml").dig('a', 'b')).to(eq('1')) }
     it { expect(described_class.get("#{url}/empty")).to(be_blank) }
+  end
+
+  describe 'cookies' do
+    let(:cookie_jar) { described_class.cookie_jar }
+
+    before do
+      described_class.get("#{url}/login", cookies: cookie_jar)
+      requests.pop
+    end
+
+    it { expect(cookie_jar.map(&:name)).to(eq(['session'])) }
+    it { expect(requests.pop).to(include('cookie' => 'session=abc')) }
+
+    context 'with the jar again' do
+      before do
+        requests.pop
+        2.times { described_class.get("#{url}/etag", cookies: cookie_jar) }
+        requests.pop
+      end
+
+      it { expect(requests.pop).to(include('cookie' => 'session=abc')) }
+      it { expect(requests.pop).not_to(have_key('if-none-match')) }
+    end
+
+    context 'without the jar' do
+      before do
+        requests.pop
+        described_class.get("#{url}/etag")
+      end
+
+      it { expect(requests.pop).not_to(have_key('cookie')) }
+    end
   end
 
   describe 'conditional requests' do

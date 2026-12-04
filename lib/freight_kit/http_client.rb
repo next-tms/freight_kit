@@ -22,6 +22,9 @@ module FreightKit
         reset
       end
 
+      # @return [HTTPX::Plugins::Cookies::Jar] A jar for `cookies:`, which keeps the cookies that responses set.
+      def cookie_jar = session(nil, cookies: true).make_jar
+
       def get(url, **) = request(:get, url, **)
       def logger = @logger || framework_logger || ::Logger.new($stdout, level: ENV.fetch('LOG_LEVEL', 'info'))
 
@@ -32,7 +35,8 @@ module FreightKit
 
       def post(url, **) = request(:post, url, **)
 
-      def request(verb, url, body: nil, headers: {}, proxy_url: nil, query: nil, read_timeout: nil)
+      # @param cookies [HTTPX::Plugins::Cookies::Jar, nil] A jar from {.cookie_jar}. Responses are not cached with it.
+      def request(verb, url, body: nil, cookies: nil, headers: {}, proxy_url: nil, query: nil, read_timeout: nil)
         options = { headers: }
         options[:params] = query if query.present?
         options[:timeout] = { read_timeout:, total_request_timeout: TIMEOUTS[:connect_timeout] + read_timeout } if read_timeout
@@ -44,7 +48,10 @@ module FreightKit
           options[:body] = body
         end
 
-        response = session(proxy_url.presence).request(verb.to_s.upcase, url, **options)
+        client = session(proxy_url.presence, cookies: !cookies.nil?)
+        client = client.with(cookies:) if cookies
+        response = client.request(verb.to_s.upcase, url, **options)
+        client.cookies.each { |cookie| cookies.set(cookie) } if cookies
         raise response.error if response.is_a?(HTTPX::ErrorResponse)
 
         Response.new(response)
@@ -64,13 +71,15 @@ module FreightKit
       end
 
       # Sessions own their connection pool, so they are built once (per proxy) and reused
-      def session(proxy_url)
-        @sessions.compute_if_absent(proxy_url) do
+      def session(proxy_url, cookies: false)
+        @sessions.compute_if_absent([proxy_url, cookies]) do
           session = HTTPX.plugin(:brotli).plugin(Zstd).plugin(:follow_redirects)
-                         .plugin(:response_cache, response_cache_store: CacheStore.new(cache))
-                         .plugin(Revalidation)
-                         .plugin(SafeRetries)
-                         .with(close_on_fork: true, headers: { 'user-agent' => USER_AGENT }, timeout: TIMEOUTS)
+          session = if cookies
+                      session.plugin(:cookies)
+                    else
+                      session.plugin(:response_cache, response_cache_store: CacheStore.new(cache)).plugin(Revalidation)
+                    end
+          session = session.plugin(SafeRetries).with(close_on_fork: true, headers: { 'user-agent' => USER_AGENT }, timeout: TIMEOUTS)
 
           logger = self.logger
           session = session.with(debug: LogDevice.new(logger), debug_level: 2) if logger.level <= ::Logger::DEBUG
