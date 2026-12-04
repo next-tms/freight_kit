@@ -10,5 +10,102 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
   it { expect(described_class).not_to(be_find_rates_implemented) }
   it { expect(described_class).not_to(be_find_rates_with_declared_value) }
   it { expect(described_class).not_to(be_pickup_number_is_tracking_number) }
-  it { expect(described_class.required_credential_types).to(eq(%i[selenoid website])) }
+  it { expect(described_class.required_credential_types).to(eq(%i[website])) }
+
+  context 'with the website' do
+    let(:carrier) { described_class.new([FreightKit::Credential.new(type: :website, username: 'user', password: 'pass')]) }
+    let(:document_count) { 3 }
+    let(:image_link) { %(<a href="javascript:__doPostBack('ctl00$cphMain$btnImageYes','')">Yes</a>) }
+    let(:login_message) { '' }
+    let(:results) { %(<a href="javascript:__doPostBack('ctl00$cphMain$grvInvoice','Select$0')">View</a>) }
+
+    let(:details) do
+      <<~HTML
+        #{image_link}
+        <span id="cphMain_lblShipperCSZ">HACIENDA HEIGHTS, CA 91745</span>
+        <span id="cphMain_lblConsCSZ">RIVERTON, UT 84065</span>
+        <table id="cphMain_grvLogNotes">
+          <tr><th>Date</th><th>Notes</th></tr>
+          <tr><td>11/10/2026 8:23:06 PM</td><td>Arrived FULLERTON, CA</td></tr>
+          <tr><td>11/11/2026 12:00:00 AM</td><td>Estimated Delivery Date</td></tr>
+          <tr><td>11/16/2026 10:30:00 AM</td><td>Delivered RIVERTON UT</td></tr>
+        </table>
+      HTML
+    end
+
+    def page(action, body = '') = %(<form action="./#{action}"><input type="hidden" name="__VIEWSTATE" value="state" /></form>#{body})
+
+    def response(body, content_type = 'text/html')
+      instance_double(FreightKit::HTTPClient::Response, body:, code: 200, content_type:)
+    end
+
+    before do
+      viewer_index = 0
+
+      allow(FreightKit::HTTPClient).to(receive(:request)) do |verb, url, body: {}, **|
+        path = URI.parse(url).path
+
+        case [verb, path]
+        in [:get, %r{/images/(\d)\.png}] then response("PNG#{Regexp.last_match(1)}", 'image/png')
+        in [:get, '/zDocImages.aspx'] | [:post, '/zDocImages.aspx']
+          viewer_index += 1 if verb == :post
+          body = %(<span id="cphMain_lblAmount">#{document_count}</span><img id="cphMain_imgImage" src="images/#{viewer_index}.png" />)
+          response(page('zDocImages.aspx', body))
+        in [:get, '/zLogin.aspx'] then response(page('zLogin.aspx'))
+        in [:get, '/zTrack2.aspx'] then response(page('zTrack2.aspx'))
+        in [:post, '/zLogin.aspx'] then response(page('zTrack.aspx', login_message))
+        in [:post, _] if body['__EVENTTARGET'] == 'ctl00$cphMain$grvInvoice' || body['__EVENTTARGET'].to_s.include?('btnImageYes')
+          response(page('zInvoiceDetails.aspx', details))
+        in [:post, _] then response(page(path.delete_prefix('/'), results))
+        end
+      end
+    end
+
+    describe '#find_tracking_info' do
+      subject(:tracking_response) { carrier.find_tracking_info('5515652') }
+
+      it { expect(tracking_response.destination).to(have_attributes(city: 'Riverton', postal_code: '84065', province: 'UT')) }
+      it { expect(tracking_response.origin).to(have_attributes(city: 'Hacienda Heights', postal_code: '91745', province: 'CA')) }
+      it { expect(tracking_response.shipment_events.map(&:type_code)).to(eq(%i[arrived_at_terminal delivered])) }
+      it { expect(tracking_response.status).to(eq(:delivered)) }
+
+      context 'without the shipment' do
+        let(:results) { '' }
+
+        it { expect(tracking_response.error).to(be_a(FreightKit::ShipmentNotFoundError)) }
+      end
+    end
+
+    describe '#pod' do
+      subject(:document_response) { carrier.pod('5515652') }
+
+      it { expect(document_response).to(have_attributes(error: nil, parts: [FreightKit::DocumentResponse::Part.new(content_type: 'image/png', data: 'PNG2')])) }
+
+      context 'with the BOL and dispatch sheet only' do
+        let(:document_count) { 2 }
+
+        it { expect(document_response.error).to(be_a(FreightKit::DocumentNotFoundError)) }
+      end
+
+      context 'with invalid credentials' do
+        subject(:document_response) { nil }
+
+        let(:login_message) { 'Username or password is invalid.' }
+
+        it { expect { carrier.pod('5515652') }.to(raise_error(FreightKit::InvalidCredentialsError)) }
+      end
+
+      context 'without images' do
+        let(:image_link) { '' }
+
+        it { expect(document_response.error).to(be_a(FreightKit::DocumentNotFoundError)) }
+      end
+    end
+
+    describe '#scanned_bol' do
+      subject(:document_response) { carrier.scanned_bol('5515652') }
+
+      it { expect(document_response).to(have_attributes(error: nil, parts: [FreightKit::DocumentResponse::Part.new(content_type: 'image/png', data: 'PNG0')])) }
+    end
+  end
 end
