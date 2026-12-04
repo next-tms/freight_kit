@@ -205,22 +205,21 @@ module FreightKit
       API = {
         actions: { rates: :rate_quote_by_account },
         domains: {
-          bol: 'tools.rrts.com',
-          pod: 'tools.rrts.com',
+          documents: 'tools.rrts.com',
           rates: 'webservices.rrts.com',
           track: 'webservices.rrts.com',
           tracking_number_from_pickup_number: 'tools.rrts.com'
         },
         endpoints: {
-          bol: '/LTLTrack/Home/ShowImage?proNumber=%%TRACKING_NUMBER%%&imageType=BOL',
-          pod: '/LTLTrack/Home/ShowImage?proNumber=%%TRACKING_NUMBER%%&imageType=POD',
+          documents: '/LTLTrack/TrackingShipment/ViewDocument',
           rates: '/rating/ratequote.asmx?wsdl',
           track: '/TrackWebApi/api/values',
           tracking_number_from_pickup_number: '/LTLTrack/?searchValues=%%PICKUP_NUMBER%%'
         },
         soap: { namespaces: { rates: 'https://webservices.rrts.com/ratequote/' } },
-        use_ssl: { bol: false, pod: false, rates: false, track: true, tracking_number_from_pickup_number: false }
+        use_ssl: { documents: true, rates: false, track: true, tracking_number_from_pickup_number: false }
       }.freeze
+      DOCUMENT_TYPES = { bol: 'BOL', pod: 'POD' }.freeze
       EVENTS = {
         types: {
           arrived_at_terminal: 'ARV',
@@ -435,25 +434,22 @@ module FreightKit
       end
 
       def parse_document_response(type, tracking_number)
-        url = request_url(type).sub('%%TRACKING_NUMBER%%', tracking_number.to_s)
-        document_response = DocumentResponse.new(request: url)
+        url = request_url(:documents)
+        query = { appIDEncoded: '', imageType: DOCUMENT_TYPES.fetch(type), isRevOnly: false, proNumber: tracking_number }
+        document_response = DocumentResponse.new(request: { query:, url: })
 
-        begin
-          doc = Nokogiri::HTML(URI.parse(url).open)
-        rescue OpenURI::HTTPError
-          document_response.error = FreightKit::DocumentNotFoundError.new
-          return document_response
+        response = HTTPClient.get(url, proxy_url:, query:)
+        raise HTTPError.new(body: response.body, code: response.code) unless response.code == 200
+
+        sources = Nokogiri::HTML(response.body.to_s).css('img[src^="data:"]').map { |img| img['src'] }
+        return document_response.tap { |item| item.error = DocumentNotFoundError.new } if sources.empty?
+
+        document_response.tap do |item|
+          item.parts = sources.map do |source|
+            data = Base64.decode64(source.split(',', 2).last)
+            DocumentResponse::Part.new(content_type: MimeMagic.by_magic(data)&.type || 'image/jpeg', data:)
+          end
         end
-
-        if doc.css('img').blank?
-          document_response.error = FreightKit::DocumentNotFoundError.new
-          return document_response
-        end
-
-        data = Base64.decode64(doc.css('img').first['src'].split('data:image/jpg;base64,').last)
-
-        document_response.parts = [DocumentResponse::Part.new(content_type: 'image/jpeg', data:)]
-        document_response
       end
 
       def parse_rate_response(shipment:, response:)
