@@ -91,7 +91,7 @@ describe FreightKit::Platforms::NextTMS do
     end
 
     it { expect(FreightKit::HTTPClient).to(have_received(:request).with(:get, 'https://tms.example.com/rails/active_storage/blobs/redirect/bol.pdf', proxy_url: nil)) }
-    it { expect(document_response).to(have_attributes(content_type: 'application/pdf', data: '%PDF', error: nil)) }
+    it { expect(document_response).to(have_attributes(error: nil, parts: [FreightKit::DocumentResponse::Part.new(content_type: 'application/pdf', data: '%PDF')])) }
     it { expect(carrier.last_request[:body]).to(include('"loadIdEq":1234')) }
 
     context 'with the POD' do

@@ -409,7 +409,7 @@ module FreightKit
 
         data = Base64.decode64(file_bytes)
 
-        document_response.assign_attributes(content_type: 'application/pdf', data:)
+        document_response.parts = [DocumentResponse::Part.new(content_type: 'application/pdf', data:)]
         document_response
       end
 
@@ -528,7 +528,7 @@ module FreightKit
           return document_response
         end
 
-        document_response.assign_attributes(content_type: response.headers['content-type'], data: response.body)
+        document_response.parts = [DocumentResponse::Part.new(content_type: response.headers['content-type'], data: response.body)]
         document_response
       end
 

@@ -196,7 +196,7 @@ describe FreightKit::Platforms::RoadVision do
     end
 
     it { expect(invoice_response).to(have_attributes(balance_cents: 12_550, number: '502', total_cents: 125_000)) }
-    it { expect(invoice_response).to(have_attributes(content_type: 'application/pdf', data: '%PDF-1.4', error: nil)) }
+    it { expect(invoice_response).to(have_attributes(error: nil, parts: [FreightKit::DocumentResponse::Part.new(content_type: 'application/pdf', data: '%PDF-1.4')])) }
     it { expect(invoice_response.issued_on).to(eq(Date.new(2026, 11, 5))) }
     it { expect(invoice_response.lines.first).to(have_attributes(balance_cents: 0, total_cents: 125_000, tracking_number: '1234')) }
     it { expect(invoice_response.lines.first.delivered_on).to(eq(Date.new(2026, 11, 4))) }
@@ -229,7 +229,7 @@ describe FreightKit::Platforms::RoadVision do
     context 'without a PDF' do
       let(:pdf) { instance_double(FreightKit::HTTPClient::Response, body: '{"Message":"No document"}', code: 200) }
 
-      it { expect(invoice_response).to(have_attributes(data: nil, error: be_a(FreightKit::DocumentNotFoundError), total_cents: 125_000)) }
+      it { expect(invoice_response).to(have_attributes(error: be_a(FreightKit::DocumentNotFoundError), parts: [], total_cents: 125_000)) }
     end
   end
 
@@ -240,7 +240,7 @@ describe FreightKit::Platforms::RoadVision do
 
     before { allow(FreightKit::HTTPClient).to(receive(:request).and_return(response)) }
 
-    it { expect(document_response).to(have_attributes(content_type: 'application/pdf', data: '%PDF-1.4', error: nil)) }
+    it { expect(document_response).to(have_attributes(error: nil, parts: [FreightKit::DocumentResponse::Part.new(content_type: 'application/pdf', data: '%PDF-1.4')])) }
 
     it do
       document_response
