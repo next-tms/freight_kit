@@ -215,7 +215,7 @@ module FreightKit
         document_response = DocumentResponse.new(request: last_request)
         return document_response.tap { |item| item.error = DocumentNotFoundError.new } unless response.body.to_s.start_with?('%PDF')
 
-        document_response.tap { |item| item.parts = [DocumentResponse::Part.new(content_type: 'application/pdf', data: response.body)] }
+        document_response.tap { |item| item.parts = [DocumentResponse::Part.new(data: response.body)] }
       end
 
       def invoice_line(detail)

@@ -407,9 +407,7 @@ module FreightKit
           return document_response
         end
 
-        data = Base64.decode64(file_bytes)
-
-        document_response.parts = [DocumentResponse::Part.new(content_type: 'application/pdf', data:)]
+        document_response.parts = [DocumentResponse::Part.new(data_base64: file_bytes)]
         document_response
       end
 
