@@ -54,7 +54,7 @@ module FreightKit
 
         def legal_name = 'South Coast Transportation & Dist. , Inc.'
         def name = 'Western Regional Delivery Service'
-        def required_credential_types = %i[selenoid website]
+        def required_credential_types = %i[website]
         def requirements = %i[credentials]
         def scac = 'WRDS'
         def services = %i[standard]
@@ -64,10 +64,9 @@ module FreightKit
 
       API = {
         domain: 'tracking.wrds.com',
-        endpoints: { pod: '/zLogin.aspx', track: '/zTrack2.aspx' },
-        methods: { track: :post },
-        use_ssl: { bol: false, pod: false, track: true }
+        endpoints: { documents: '/zDocImages.aspx', login: '/zLogin.aspx', track: '/zTrack2.aspx' }
       }.freeze
+      DOCUMENT_INDEXES = { bol: 0..0, pod: 2.. }.freeze
       EVENTS = {
         types: {
           arrived_at_terminal: 'arrived',
@@ -78,25 +77,59 @@ module FreightKit
       }.freeze
 
       # Tracking
-      def find_tracking_info(tracking_number) = parse_tracking_response(tracking_number)
+      def find_tracking_info(tracking_number)
+        cookies = HTTPClient.cookie_jar
+        details = search(cookies, fetch(cookies, request_url(:track)), tracking_number)
+        return TrackingResponse.new(carrier: self, error: ShipmentNotFoundError.new, tracking_number:) if details.nil?
+
+        parse_tracking_response(tracking_number, details)
+      end
 
       # Documents
-      def pod(tracking_number) = parse_pod_response(tracking_number)
+      def pod(tracking_number) = document(:pod, tracking_number)
+      def scanned_bol(tracking_number) = document(:bol, tracking_number)
 
       protected
 
-      def build_url(action, *) = "#{API[:domain]}#{API.dig(:endpoints, action)}"
+      def document(type, tracking_number)
+        document_response = DocumentResponse.new(request: { tracking_number:, type: })
+        cookies = HTTPClient.cookie_jar
+        details = search(cookies, log_in(cookies), tracking_number)
+        return document_response.tap { |item| item.error = DocumentNotFoundError.new } if details&.at('a[href*="btnImageYes"]').nil?
 
-      def commit(action, options = {})
-        url = request_url(action)
+        submit(cookies, details, '__EVENTTARGET' => 'ctl00$cphMain$btnImageYes')
+        viewer = fetch(cookies, request_url(:documents))
+        indexes = (0...viewer.at('#cphMain_lblAmount').text.to_i).to_a[DOCUMENT_INDEXES.fetch(type)].to_a
+        return document_response.tap { |item| item.error = DocumentNotFoundError.new } if indexes.empty?
 
-        response = if API.dig(:methods, action) == :post
-                     options[:params].blank? ? HTTPClient.post(url, proxy_url:) : HTTPClient.post(url, proxy_url:, query: options[:params])
-                   else
-                     HTTPClient.get(url, proxy_url:)
-                   end
+        parts = (0..indexes.max).filter_map do |index|
+          viewer = submit(cookies, viewer, 'ctl00$cphMain$btnNext' => 'Next') if index.positive?
+          download(cookies, viewer.at('#cphMain_imgImage')['src']) if indexes.include?(index)
+        end
 
-        response.parsed_response if response&.parsed_response
+        document_response.tap { |item| item.parts = parts }
+      end
+
+      def download(cookies, path)
+        response = request(:get, URI.join(request_url(:login), path).to_s, cookies:)
+
+        DocumentResponse::Part.new(content_type: response.content_type, data: response.body)
+      end
+
+      def fetch(cookies, url) = Nokogiri::HTML(request(:get, url, cookies:).body)
+
+      def log_in(cookies)
+        credential = fetch_credential(:website)
+        page = submit(
+          cookies,
+          fetch(cookies, request_url(:login)),
+          'ctl00$cphMain$btnLogIn' => 'Log In',
+          'ctl00$cphMain$txtPassword' => credential.password,
+          'ctl00$cphMain$txtUserName' => credential.username
+        )
+        raise InvalidCredentialsError if page.text.include?('Username or password is invalid.')
+
+        page
       end
 
       def parse_api_city_state(str)
@@ -130,156 +163,74 @@ module FreightKit
         ::FreightKit::DateTime.new(local_date_time:, location:)
       end
 
-      # Documents
-      def parse_document_response(url)
-        document_response = DocumentResponse.new(request: URI.parse(url))
-
-        begin
-          response = HTTPClient.get(url, proxy_url:)
-        rescue StandardError => e
-          document_response.error = e
-          return document_response
+      def parse_tracking_response(tracking_number, details)
+        destination = parse_api_city_state_zip(details.at('#cphMain_lblConsCSZ')&.text&.squish)
+        origin = parse_api_city_state_zip(details.at('#cphMain_lblShipperCSZ')&.text&.squish)
+        notes = details.css('#cphMain_grvLogNotes tr').filter_map do |row|
+          cells = row.css('td').map { |cell| cell.text.squish }
+          cells if cells.size == 2
         end
 
-        document_response.parts = [DocumentResponse::Part.new(content_type: response.headers['content-type'], data: response.body)]
-        document_response
-      end
+        shipment_events = notes.filter_map do |date_time, event|
+          next if event.downcase.include?('estimated')
 
-      def parse_pod_response(tracking_number)
-        selenoid_credentials = fetch_credential(:selenoid)
-        website_credentials = fetch_credential(:website)
+          type_code, text = EVENTS[:types].find { |_key, value| event.downcase.include?(value) }
+          next if type_code.nil?
 
-        browser = Watir::Browser.new(*selenoid_credentials.watir_args)
-        browser.goto(build_url(:pod))
+          location = unless type_code == :delivery_appointment_scheduled
+                       city_state = event.downcase.split(text).last.delete(',')
+                       parse_api_city_state(city_state) unless city_state.include?('carrier')
+                     end
 
-        browser.text_field(name: 'ctl00$cphMain$txtUserName').set(website_credentials.username)
-        browser.text_field(name: 'ctl00$cphMain$txtPassword').set(website_credentials.password)
-        browser.button(name: 'ctl00$cphMain$btnLogIn').click
-
-        if browser.html.include?('Username or password is invalid.')
-          browser.close
-          raise InvalidCredentialsError
+          ShipmentEvent.new(date_time: parse_api_date_time(date_time, location), location:, type_code:)
         end
 
-        browser.text_field(name: 'ctl00$cphMain$txtProNumber').set(tracking_number)
-        browser.button(name: 'ctl00$cphMain$btnSearchProNumber').wait_until(&:present?).click
-        browser.element(xpath: '/html/body/form/div[3]/div/div/table/tbody/tr[2]/td[1]/a').wait_until(&:present?).click
-        browser.element(xpath: '/html/body/form/div[3]/table[2]/tbody/tr[16]/td[2]/a').wait_until(&:present?).click
-
-        image_url = nil
-        browser.switch_window.use do
-          page_count = browser.element(xpath: '/html/body/form/div[3]/b/span').text.strip.to_i
-          (page_count - 1).times { browser.element(xpath: '/html/body/form/div[3]/input[2]').wait_until(&:present?).click }
-          image_url = browser.element(css: '#cphMain_imgImage').attribute_value('src')
-        end
-        browser.close
-
-        parse_document_response(image_url)
-      end
-
-      def parse_tracking_response(tracking_number)
-        tracking_response = TrackingResponse.new(carrier: self)
-
-        selenoid_credentials = fetch_credential(:selenoid)
-
-        browser = Watir::Browser.new(*selenoid_credentials.watir_args)
-        browser.goto(build_url(:track))
-
-        browser.text_field(name: 'ctl00$cphMain$txtProNumber').set(tracking_number)
-        browser.button(name: 'ctl00$cphMain$btnSearchProNumber').wait_until(&:present?).click
-        browser.element(xpath: '/html/body/form/div[3]/div/div/table/tbody/tr[2]/td[1]/a').wait_until(&:present?).click
-
-        tracking_response.response = browser.html
-
-        html = browser.table(id: 'cphMain_grvLogNotes').inner_html
-        html = Nokogiri::HTML(html)
-
-        api_city_state_zip = browser.element(xpath: '/html/body/form/div[3]/table[2]/tbody/tr[14]/td[1]/span').text
-        shipper_location = parse_api_city_state_zip(api_city_state_zip)
-
-        api_city_state_zip = browser.element(xpath: '/html/body/form/div[3]/table[2]/tbody/tr[14]/td[2]/span').text
-        receiver_location = parse_api_city_state_zip(api_city_state_zip)
-
-        actual_delivery_date = nil
-        delivery_appointment_scheduled = false
-        scheduled_delivery_date = nil
-        ship_time = nil
-
-        shipment_events = []
-
-        html.css('tr').each do |tr|
-          next if tr.text.include?('DateNotes')
-
-          event = tr.css('td')[1].text
-          event_key = nil
-
-          EVENTS[:types].each do |key, val|
-            if event.downcase.include?(val) && !event.downcase.include?('estimated')
-              event_key = key
-              break
-            end
-          end
-
-          next if event_key.blank?
-
-          location = nil
-
-          unless event_key == :delivery_appointment_scheduled
-            api_city_state = event.downcase.split(EVENTS.dig(:types, event_key)).last
-            api_city_state = api_city_state.downcase.sub(event_key.to_s, '')
-            api_city_state = api_city_state.gsub(',', '')
-
-            location = api_city_state.downcase.include?('carrier') ? nil : parse_api_city_state(api_city_state)
-          end
-
-          api_date_time = tr.css('td')[0].text
-          date_time = parse_api_date_time(api_date_time, location)
-
-          actual_delivery_date = date_time if event_key == :delivered
-          delivery_appointment_scheduled = true if event_key == :delivery_appointment_scheduled
-
-          # API doesn't provide pickup information
-          ship_time = date_time if event_key == :arrived_at_terminal && ship_time.blank?
-
-          shipment_event = ShipmentEvent.new(date_time:, location:, type_code: event_key)
-          shipment_events << shipment_event
-        end
+        actual_delivery_date = shipment_events.find { |event| event.type_code == :delivered }&.date_time
 
         # API doesn't provide appointment information on :delivery_appointment_scheduled
-        if delivery_appointment_scheduled
-          html.css('tr').each do |tr|
-            next if tr.text.include?('DateNotes')
-            next if tr.css('td')[1].text.exclude?('Estimated Delivery Date')
+        scheduled_delivery_date = if shipment_events.any? { |event| event.type_code == :delivery_appointment_scheduled }
+                                    estimate = notes.find { |_date_time, event| event.include?('Estimated Delivery Date') }
+                                    parse_api_date(estimate&.first&.split&.first, shipment_events.last.location)
+                                  end
 
-            api_date = tr.css('td')[0].text.split&.first
-            scheduled_delivery_date = parse_api_date(api_date, shipment_events.last.location)
-
-            break
-          end
-        end
-
-        browser.close
-
-        # API events sometimes appear after delivered
-        status = actual_delivery_date.blank? ? shipment_events.last&.type_code : :delivered
-
-        tracking_response.assign_attributes(
+        TrackingResponse.new(
           actual_delivery_date:,
-          destination: receiver_location,
-          origin: shipper_location,
+          carrier: self,
+          destination:,
+          origin:,
+          response: details.to_html,
           scheduled_delivery_date:,
-          ship_time:,
+          # API doesn't provide pickup information
+          ship_time: shipment_events.find { |event| event.type_code == :arrived_at_terminal }&.date_time,
           shipment_events:,
-          status:,
+          # API events sometimes appear after delivered
+          status: actual_delivery_date ? :delivered : shipment_events.last&.type_code,
           tracking_number:
         )
-
-        tracking_response
       end
 
-      def request_url(action)
-        scheme = API.dig(:use_ssl, action) ? 'https://' : 'http://'
-        "#{scheme}#{API[:domain]}#{API.dig(:endpoints, action)}"
+      def request(verb, url, **)
+        response = HTTPClient.request(verb, url, proxy_url:, **)
+        raise HTTPError.new(body: response.body, code: response.code) unless response.code == 200
+
+        response
+      end
+
+      def request_url(action) = "https://#{API[:domain]}#{API.dig(:endpoints, action)}"
+
+      def search(cookies, page, tracking_number)
+        results = submit(cookies, page, 'ctl00$cphMain$btnSearchProNumber' => 'Search', 'ctl00$cphMain$txtProNumber' => tracking_number)
+        return if results.at('a[href*="grvInvoice"]').nil?
+
+        submit(cookies, results, '__EVENTARGUMENT' => 'Select$0', '__EVENTTARGET' => 'ctl00$cphMain$grvInvoice')
+      end
+
+      def submit(cookies, page, fields)
+        form = page.at('form')
+        inputs = form.css('input[name]').reject { |input| ['button', 'image', 'submit'].include?(input['type']) }
+        data = inputs.to_h { |input| [input['name'], input['value'].to_s] }.merge(fields)
+
+        Nokogiri::HTML(request(:post, URI.join(request_url(:login), form['action']).to_s, body: data, cookies:).body)
       end
     end
   end
