@@ -66,7 +66,6 @@ module FreightKit
         domain: 'tracking.wrds.com',
         endpoints: { documents: '/zDocImages.aspx', login: '/zLogin.aspx', track: '/zTrack2.aspx' }
       }.freeze
-      DOCUMENT_INDEXES = { bol: 0..0, pod: 2.. }.freeze
       EVENTS = {
         types: {
           arrived_at_terminal: 'arrived',
@@ -95,19 +94,16 @@ module FreightKit
         document_response = DocumentResponse.new(request: { tracking_number:, type: })
         cookies = HTTPClient.cookie_jar
         details = search(cookies, log_in(cookies), tracking_number)
-        return document_response.tap { |item| item.error = DocumentNotFoundError.new } if details&.at('a[href*="btnImageYes"]').nil?
+        available = details&.at('a[href*="btnImageYes"]').present? && (type == :bol || details.at('#cphMain_lblActDelivery')&.text.present?)
+        return document_response.tap { |item| item.error = DocumentNotFoundError.new } unless available
 
         submit(cookies, details, '__EVENTTARGET' => 'ctl00$cphMain$btnImageYes')
         viewer = fetch(cookies, request_url(:documents))
-        indexes = (0...viewer.at('#cphMain_lblAmount').text.to_i).to_a[DOCUMENT_INDEXES.fetch(type)].to_a
-        return document_response.tap { |item| item.error = DocumentNotFoundError.new } if indexes.empty?
+        count = viewer.at('#cphMain_lblAmount').text.to_i
+        return document_response.tap { |item| item.error = DocumentNotFoundError.new } if count < (type == :pod ? 2 : 1)
 
-        parts = (0..indexes.max).filter_map do |index|
-          viewer = submit(cookies, viewer, 'ctl00$cphMain$btnNext' => 'Next') if index.positive?
-          download(cookies, viewer.at('#cphMain_imgImage')['src']) if indexes.include?(index)
-        end
-
-        document_response.tap { |item| item.parts = parts }
+        (type == :pod ? count - 1 : 0).times { viewer = submit(cookies, viewer, 'ctl00$cphMain$btnNext' => 'Next') }
+        document_response.tap { |item| item.parts = [download(cookies, viewer.at('#cphMain_imgImage')['src'])] }
       end
 
       def download(cookies, path)
