@@ -253,5 +253,11 @@ describe FreightKit::Platforms::RoadVision do
 
       it { expect(document_response.error).to(be_a(FreightKit::DocumentNotFoundError)) }
     end
+
+    context 'with no content' do
+      let(:response) { instance_double(FreightKit::HTTPClient::Response, body: nil, code: 204) }
+
+      it { expect(document_response.error).to(be_a(FreightKit::DocumentNotFoundError)) }
+    end
   end
 end
