@@ -444,12 +444,7 @@ module FreightKit
         sources = Nokogiri::HTML(response.body.to_s).css('img[src^="data:"]').map { |img| img['src'] }
         return document_response.tap { |item| item.error = DocumentNotFoundError.new } if sources.empty?
 
-        document_response.tap do |item|
-          item.parts = sources.map do |source|
-            data = Base64.decode64(source.split(',', 2).last)
-            DocumentResponse::Part.new(content_type: MimeMagic.by_magic(data)&.type || 'image/jpeg', data:)
-          end
-        end
+        document_response.tap { |item| item.parts = sources.map { |source| DocumentResponse::Part.new(data_base64: source.split(',', 2).last) } }
       end
 
       def parse_rate_response(shipment:, response:)
