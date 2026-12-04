@@ -14,6 +14,7 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
 
   context 'with the website' do
     let(:carrier) { described_class.new([FreightKit::Credential.new(type: :website, username: 'user', password: 'pass')]) }
+    let(:delivered_at) { '11/16/2026 10:30:00 AM' }
     let(:document_count) { 3 }
     let(:image_link) { %(<a href="javascript:__doPostBack('ctl00$cphMain$btnImageYes','')">Yes</a>) }
     let(:login_message) { '' }
@@ -22,6 +23,7 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
     let(:details) do
       <<~HTML
         #{image_link}
+        <span id="cphMain_lblActDelivery">#{delivered_at}</span>
         <span id="cphMain_lblShipperCSZ">HACIENDA HEIGHTS, CA 91745</span>
         <span id="cphMain_lblConsCSZ">RIVERTON, UT 84065</span>
         <table id="cphMain_grvLogNotes">
@@ -81,8 +83,8 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
 
       it { expect(document_response).to(have_attributes(error: nil, parts: [FreightKit::DocumentResponse::Part.new(content_type: 'image/png', data: 'PNG2')])) }
 
-      context 'with the BOL and dispatch sheet only' do
-        let(:document_count) { 2 }
+      context 'when not delivered' do
+        let(:delivered_at) { '' }
 
         it { expect(document_response.error).to(be_a(FreightKit::DocumentNotFoundError)) }
       end
@@ -93,6 +95,18 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
         let(:login_message) { 'Username or password is invalid.' }
 
         it { expect { carrier.pod('5515652') }.to(raise_error(FreightKit::InvalidCredentialsError)) }
+      end
+
+      context 'with one document' do
+        let(:document_count) { 1 }
+
+        it { expect(document_response.error).to(be_a(FreightKit::DocumentNotFoundError)) }
+      end
+
+      context 'with two documents' do
+        let(:document_count) { 2 }
+
+        it { expect(document_response.parts).to(eq([FreightKit::DocumentResponse::Part.new(content_type: 'image/png', data: 'PNG1')])) }
       end
 
       context 'without images' do
