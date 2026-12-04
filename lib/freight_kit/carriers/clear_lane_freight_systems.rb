@@ -386,7 +386,7 @@ module FreightKit
           return document_response
         end
 
-        document_response.assign_attributes(content_type: response.headers['content-type'], data: response.body)
+        document_response.parts = [DocumentResponse::Part.new(content_type: response.headers['content-type'], data: response.body)]
         document_response
       end
 

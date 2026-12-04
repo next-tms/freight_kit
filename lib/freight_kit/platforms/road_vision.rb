@@ -79,13 +79,12 @@ module FreightKit
         invoice_response.tap do |response|
           response.assign_attributes(
             balance_cents: cents(data[:invoice_balance]),
-            content_type: pdf.content_type,
             currency: 'USD',
-            data: pdf.data,
             error: pdf.error,
             issued_on: date(data[:invoice_date]),
             lines: data[:invoice_details].to_a.map { |detail| invoice_line(detail) },
             number: text(data[:invoice_number]) || number,
+            parts: pdf.parts,
             total_cents: cents(data[:invoice_amount])
           )
         end
@@ -216,7 +215,7 @@ module FreightKit
         document_response = DocumentResponse.new(request: last_request)
         return document_response.tap { |item| item.error = DocumentNotFoundError.new } unless response.body.start_with?('%PDF')
 
-        document_response.tap { |item| item.assign_attributes(content_type: 'application/pdf', data: response.body) }
+        document_response.tap { |item| item.parts = [DocumentResponse::Part.new(content_type: 'application/pdf', data: response.body)] }
       end
 
       def invoice_line(detail)

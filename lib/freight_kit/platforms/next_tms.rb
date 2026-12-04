@@ -285,7 +285,7 @@ module FreightKit
         return document_response.tap { |response| response.error = DocumentNotFoundError.new } if document.nil?
 
         response = download(document[:url])
-        document_response.tap { |item| item.assign_attributes(content_type: response.content_type, data: response.body) }
+        document_response.tap { |item| item.parts = [DocumentResponse::Part.new(content_type: response.content_type, data: response.body)] }
       end
 
       # URLs are signed and expire after 5 minutes, so they are downloaded right away, without the API key.

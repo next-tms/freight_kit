@@ -452,7 +452,7 @@ module FreightKit
 
         data = Base64.decode64(doc.css('img').first['src'].split('data:image/jpg;base64,').last)
 
-        document_response.assign_attributes(content_type: 'image/jpeg', data:)
+        document_response.parts = [DocumentResponse::Part.new(content_type: 'image/jpeg', data:)]
         document_response
       end
 

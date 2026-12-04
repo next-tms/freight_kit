@@ -620,7 +620,8 @@ module FreightKit
       end
 
       def parse_document_response(_type, _tracking_number, response)
-        DocumentResponse.new(content_type: response.headers['content-type'], data: response.body, request: last_request)
+        parts = [DocumentResponse::Part.new(content_type: response.headers['content-type'], data: response.body)]
+        DocumentResponse.new(parts:, request: last_request)
       end
 
       def parse_locations_response(country:, response:)

@@ -334,7 +334,7 @@ module FreightKit
         end
 
         decoded_pdf_data = Base64.decode64(base64_document_data)
-        document_response.assign_attributes(content_type: 'application/pdf', data: decoded_pdf_data)
+        document_response.parts = [DocumentResponse::Part.new(content_type: 'application/pdf', data: decoded_pdf_data)]
 
         document_response
       end
