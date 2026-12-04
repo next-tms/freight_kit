@@ -183,7 +183,7 @@ module FreightKit
         save_request(request)
         read_timeout = api.dig(:read_timeouts, action)
         response = HTTPClient.request(request[:method], url, **request.slice(:body, :headers, :query), proxy_url:, read_timeout:)
-        raise HTTPError.new(body: response.body, code: response.code) unless response.code == 200
+        raise HTTPError.new(body: response.body, code: response.code) unless [200, 204].include?(response.code)
 
         response
       end
@@ -213,7 +213,7 @@ module FreightKit
       def document(action, params)
         response = commit(action, params)
         document_response = DocumentResponse.new(request: last_request)
-        return document_response.tap { |item| item.error = DocumentNotFoundError.new } unless response.body.start_with?('%PDF')
+        return document_response.tap { |item| item.error = DocumentNotFoundError.new } unless response.body.to_s.start_with?('%PDF')
 
         document_response.tap { |item| item.parts = [DocumentResponse::Part.new(content_type: 'application/pdf', data: response.body)] }
       end
