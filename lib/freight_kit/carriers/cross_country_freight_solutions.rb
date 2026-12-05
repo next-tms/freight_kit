@@ -291,7 +291,7 @@ module FreightKit
             "HTTP #{response.code}"
           end
 
-          raise FreightKit::InvalidCredentialsError, message if message == 'API key is inactive'
+          raise FreightKit::InvalidCredentialsError, message if response.code == 403 || message == 'API key is inactive'
 
           raise FreightKit::ResponseError, message
         end

@@ -13,6 +13,38 @@ describe FreightKit::Carriers::CrossCountryFreightSolutions do
   it { expect(described_class.required_credential_types).to(eq(%i[api_key])) }
   it { expect(described_class.us_mc_number).to(eq(209_657)) }
 
+  describe '#commit' do
+    subject(:commit) { carrier.__send__(:commit, :rates, { headers: {}, method: :post, url: 'https://api.ccfs.com' }) }
+
+    let(:carrier) { described_class.new([FreightKit::Credential.new(type: :api_key, api_key: 'key')]) }
+
+    before do
+      response = instance_double(FreightKit::HTTPClient::Response, body: { Message: message }.to_json, code:)
+      allow(FreightKit::HTTPClient).to(receive(:request).and_return(response))
+    end
+
+    context 'when the API key is inactive' do
+      let(:code) { 401 }
+      let(:message) { 'API key is inactive' }
+
+      it { expect { commit }.to(raise_error(FreightKit::InvalidCredentialsError, message)) }
+    end
+
+    context 'when the IP address is not allowed' do
+      let(:code) { 403 }
+      let(:message) { 'Not allowed from IP 193.32.127.133' }
+
+      it { expect { commit }.to(raise_error(FreightKit::InvalidCredentialsError, message)) }
+    end
+
+    context 'with another error' do
+      let(:code) { 500 }
+      let(:message) { 'An error has occurred.' }
+
+      it { expect { commit }.to(raise_error(FreightKit::ResponseError, message)) }
+    end
+  end
+
   describe '#parse_rate_response' do
     subject(:rate) { described_class.allocate.__send__(:parse_rate_response, shipment: nil, response:).rates.first }
 
