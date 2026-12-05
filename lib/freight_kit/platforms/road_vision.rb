@@ -292,11 +292,6 @@ module FreightKit
         remainder_cents = total_cents - prices.sum(&:cents)
         prices << Price.new(blame: :api, cents: remainder_cents, description: prices.empty? ? 'Total' : 'Other') if remainder_cents.nonzero?
 
-        if self.class.overlength_fees_require_tariff?
-          overlength_cents = shipment.packages.sum { |package| overlength_fee(tariff, package) }
-          prices << Price.new(blame: :tariff, cents: overlength_cents, description: 'Overlength fees') if overlength_cents.nonzero?
-        end
-
         rate = Rate.new(
           carrier: self,
           carrier_name: name,

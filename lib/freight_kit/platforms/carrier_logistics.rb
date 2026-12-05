@@ -277,14 +277,6 @@ module FreightKit
 
         prices = [Price.new(blame: :api, cents: total_cents - prices.sum(&:cents), description: 'Freight')] + prices
 
-        if self.class.overlength_fees_require_tariff?
-          cents = 0
-
-          shipment.packages.each { |package| cents += overlength_fee(tariff, package) }
-
-          prices << Price.new(blame: :tariff, cents:, description: 'Overlength fees') if cents.nonzero?
-        end
-
         rate = Rate.new(
           carrier: self,
           carrier_name: name,
