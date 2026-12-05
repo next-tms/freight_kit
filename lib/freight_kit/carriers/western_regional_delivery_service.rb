@@ -175,7 +175,7 @@ module FreightKit
 
           location = unless type_code == :delivery_appointment_scheduled
                        city_state = event.downcase.split(text).last.delete(',')
-                       parse_api_city_state(city_state) unless city_state.include?('carrier')
+                       parse_api_city_state(city_state.include?('carrier') ? 'fullerton ca' : city_state)
                      end
 
           ShipmentEvent.new(date_time: parse_api_date_time(date_time, location), location:, type_code:)
