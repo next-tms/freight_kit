@@ -5,6 +5,7 @@ This library interfaces with the web services of various shipping carriers. The 
 FreightKit supports:
 
 - Downloading scanned documents
+- Finding shipments by their references
 - Finding shipping rates
 - Tracking shipments
 
@@ -31,26 +32,26 @@ __Note:__ `Carrier`s may extend `Platform`s and override them when their behavio
 
 ## Supported Carriers
 
-|Carrier                            |Scanned BOL|POD|Invoices|Pickups|Rates|Tracking|
-|-----------------------------------|-----------|---|--------|-------|-----|--------|
-|ABF Freight System                 |           |   |        |       |✓    |        |
-|Best Overnite Express              |✓          |✓  |        |✓      |✓    |✓       |
-|Clear Lane Freight Systems         |           |   |        |       |✓    |        |
-|DC Logistics                       |✓          |✓  |        |✓      |✓    |✓       |
-|The Custom Companies               |           |   |        |       |✓    |✓       |
-|Dependable Highway Express         |✓          |✓  |        |       |✓    |✓       |
-|Forward Air                        |✓          |✓  |        |✓      |✓    |✓       |
-|Frontline Freight                  |✓          |✓  |        |       |✓    |✓       |
-|Numark Transportation              |✓          |✓  |        |✓      |✓    |✓       |
-|OnTrac                             |           |   |        |       |✓    |        |
-|Peninsula Truck Lines              |           |   |        |       |✓    |        |
-|RE Logistics                       |✓          |✓  |✓       |✓      |✓    |✓       |
-|Roadrunner Transportation Services |✓          |✓  |        |       |✓    |✓       |
-|Saia                               |           |   |        |✓      |✓    |✓       |
-|Southeastern Freight Lines         |           |   |        |       |✓    |        |
-|Tforce Worldwide                   |✓          |✓  |        |✓      |✓    |        |
-|Total Transportation & Distribution|✓          |✓  |        |       |✓    |✓       |
-|Western Regional Delivery Service  |           |✓  |        |       |     |✓       |
+|Carrier                            |Scanned BOL|POD|Invoices|Pickups|Rates|Search|Tracking|
+|-----------------------------------|-----------|---|--------|-------|-----|------|--------|
+|ABF Freight System                 |           |   |        |       |✓    |      |        |
+|Best Overnite Express              |✓          |✓  |        |✓      |✓    |      |✓       |
+|Clear Lane Freight Systems         |           |   |        |       |✓    |      |        |
+|DC Logistics                       |✓          |✓  |        |✓      |✓    |      |✓       |
+|The Custom Companies               |           |   |        |       |✓    |      |✓       |
+|Dependable Highway Express         |✓          |✓  |        |       |✓    |      |✓       |
+|Forward Air                        |✓          |✓  |        |✓      |✓    |      |✓       |
+|Frontline Freight                  |✓          |✓  |        |       |✓    |      |✓       |
+|Numark Transportation              |✓          |✓  |        |✓      |✓    |      |✓       |
+|OnTrac                             |           |   |        |       |✓    |      |        |
+|Peninsula Truck Lines              |           |   |        |       |✓    |      |        |
+|RE Logistics                       |✓          |✓  |✓       |✓      |✓    |      |✓       |
+|Roadrunner Transportation Services |✓          |✓  |        |       |✓    |      |✓       |
+|Saia                               |           |   |        |✓      |✓    |      |✓       |
+|Southeastern Freight Lines         |           |   |        |       |✓    |      |        |
+|Tforce Worldwide                   |✓          |✓  |        |✓      |✓    |      |        |
+|Total Transportation & Distribution|✓          |✓  |        |       |✓    |      |✓       |
+|Western Regional Delivery Service  |           |✓  |        |       |     |      |✓       |
 
 ## Installation
 
