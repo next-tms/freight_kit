@@ -76,4 +76,14 @@ describe FreightKit::Carriers::Saia do
       it { expect(search_response.error).to(be_a(FreightKit::ShipmentNotFoundError)) }
     end
   end
+
+  describe '#find_tracking_info' do
+    subject(:tracking_response) { described_class.new(build(:api_credential)).find_tracking_info('1234567890') }
+
+    let(:soap_client) { instance_double(FreightKit::SoapClient, call: { get_by_pro_number_response: { get_by_pro_number_result: {} } }) }
+
+    before { allow(FreightKit::SoapClient).to(receive(:new).with(hash_including(soap_operation: :get_by_pro_number)).and_return(soap_client)) }
+
+    it { expect(tracking_response.error).to(be_a(FreightKit::ShipmentNotFoundError)) }
+  end
 end
