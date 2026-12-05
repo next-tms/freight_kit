@@ -132,7 +132,7 @@ module FreightKit
       # @return [TrackingResponse] With a {ShipmentNotFoundError} when no shipment has the number.
       def find_tracking_info(tracking_number)
         tracking_response = TrackingResponse.new(carrier: self, carrier_name: name, tracking_number:)
-        shipment = find_shipment(tracking_number)
+        shipment = fetch_shipment(tracking_number)
         tracking_response.assign_attributes(request: last_request, response: shipment&.attributes)
         return tracking_response.tap { |response| response.error = ShipmentNotFoundError.new } if shipment.nil?
 
@@ -277,7 +277,7 @@ module FreightKit
       end
 
       def document(tracking_number, kind, response_class = DocumentResponse)
-        data = find_shipment_data(tracking_number, :shipment_documents)
+        data = fetch_shipment_data(tracking_number, :shipment_documents)
         document_response = response_class.new(request: last_request, response: data)
         return document_response.tap { |response| response.error = ShipmentNotFoundError.new } if data.nil?
 
@@ -306,15 +306,15 @@ module FreightKit
           return labels.map { |label| Label.new(data: download(label[:url]).body) } if labels.any? || seconds.nil?
 
           sleep(seconds)
-          documents = find_shipment_data(shipment_data[:load_id], :shipment_documents)&.dig(:documents).to_a
+          documents = fetch_shipment_data(shipment_data[:load_id], :shipment_documents)&.dig(:documents).to_a
         end
       rescue StandardError => e
         HTTPClient.logger.warn("Next TMS load #{shipment_data[:load_id]} booked without labels: #{e.class}: #{e.message}")
         []
       end
 
-      def find_shipment(tracking_number)
-        data = find_shipment_data(tracking_number)
+      def fetch_shipment(tracking_number)
+        data = fetch_shipment_data(tracking_number)
 
         self.class::ORM::Shipment.new(data[:id], loaded: true, **data.except(:id)) if data
       end
@@ -324,7 +324,7 @@ module FreightKit
       # `ORM.credentials`.
       #
       # @raise [ResponseError] When the number is the PRO of several shipments.
-      def find_shipment_data(tracking_number, operation = :shipments)
+      def fetch_shipment_data(tracking_number, operation = :shipments)
         load_id = load_id(tracking_number)
         items = shipments_by_tracking_number(tracking_number.to_s, operation)
         data = (items.find { |item| item[:load_id] == load_id } if load_id) || (items.first if items.one?)
@@ -420,6 +420,37 @@ module FreightKit
           date_time = DateTime.new(date_time_with_zone: Time.iso8601(event[:occurred_at]).in_time_zone(location.time_zone || 'UTC'))
 
           ShipmentEvent.new(date_time:, location:, type_code: event[:type_code].to_sym)
+        end
+      end
+
+      # Searches the reference as each kind of shipment number, and as a load ID.
+      #
+      # @note Results have no weight, and their tracking numbers are load IDs.
+      # @see Carrier#search_reference
+      def search_reference(reference, **)
+        conditions = %i[bol_eq customer_reference_eq pickup_confirmation_eq shipper_bol_eq shipper_reference_eq].map do |key|
+          { key => reference }
+        end
+        conditions << { load_id_eq: load_id(reference) } if load_id(reference)
+        items = query(:shipments, filter: { or: conditions }, page_size: 25).dig(:shipments, :items).to_a
+
+        items.map do |data|
+          shipment = self.class::ORM::Shipment.new(data[:id], loaded: true, **data.except(:id))
+
+          SearchResult.new(
+            delivered_on: shipment.delivered_at&.to_date,
+            destination: shipment.receiver_address&.to_location,
+            origin: shipment.shipper_address&.to_location,
+            picked_up_on: shipment.pickup_on,
+            references: {
+              bol_number: data.values_at(:bol, :shipper_bol),
+              order_number: data[:shipper_reference],
+              pickup_number: data[:pickup_confirmation],
+              po_number: data[:customer_reference],
+              tracking_number: [data[:load_id], data[:pro]]
+            },
+            tracking_number: data[:load_id].to_s
+          )
         end
       end
 
