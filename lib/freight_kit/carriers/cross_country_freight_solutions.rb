@@ -351,6 +351,11 @@ module FreightKit
           return rate_response
         end
 
+        if response['Message'] == 'Rating profile is not active'
+          rate_response.error = InvalidCredentialsError.new(response['Message'])
+          return rate_response
+        end
+
         if response['Message'].include?('Quotes between these points are not available')
           rate_response.error = UnserviceableError.new(response['Message'])
           return rate_response
