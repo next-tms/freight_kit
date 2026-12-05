@@ -279,19 +279,7 @@ module FreightKit
         request
       end
 
-      def commit(action, request, operation: API.dig(:actions, action))
-        client_args = { wsdl: request_url(action), convert_request_keys_to: :none, env_namespace: :soap, element_form_default: :qualified }
-
-        call_args = { message: request_blueprint.deep_merge(request) }
-
-        ::FreightKit::SoapClient.new(
-          carrier: self,
-          action:,
-          client_args:,
-          call_args:,
-          soap_operation: operation
-        ).call&.to_hash&.with_indifferent_access
-      end
+      def commit(action, request) = soap_request(action, request, operation: API.dig(:actions, action))
 
       def parse_api_account_location(account)
         return if account.blank?
@@ -533,7 +521,7 @@ module FreightKit
         SEARCH_OPERATIONS.filter_map do |field, operation|
           request = { request: { field => reference, **postal_codes } }
           save_request(request)
-          response = commit(:track, request, operation:)
+          response = soap_request(:track, request, operation:)
           raise response[:error] if response[:error].is_a?(Error)
 
           result = response.dig(:"#{operation}_response", :"#{operation}_result")
@@ -565,6 +553,20 @@ module FreightKit
             weight: result[:shipping_weight].presence&.then { |value| Measured::Weight.new(value.to_d, :pounds) }
           )
         end
+      end
+
+      def soap_request(action, request, operation:)
+        client_args = { wsdl: request_url(action), convert_request_keys_to: :none, env_namespace: :soap, element_form_default: :qualified }
+
+        call_args = { message: request_blueprint.deep_merge(request) }
+
+        ::FreightKit::SoapClient.new(
+          carrier: self,
+          action:,
+          client_args:,
+          call_args:,
+          soap_operation: operation
+        ).call&.to_hash&.with_indifferent_access
       end
     end
   end
