@@ -10,8 +10,28 @@ describe FreightKit::Carriers::CrossCountryFreightSolutions do
   it { expect(described_class).to(be_find_rates_implemented) }
   it { expect(described_class).not_to(be_find_rates_with_declared_value) }
   it { expect(described_class).not_to(be_pickup_number_is_tracking_number) }
+  it { expect(described_class.minimum_length_for_overlength_fees).to(eq(Measured::Length.new(8, :feet))) }
   it { expect(described_class.required_credential_types).to(eq(%i[api_key])) }
   it { expect(described_class.us_mc_number).to(eq(209_657)) }
+
+  describe '#build_accessorials' do
+    subject(:accessorials) { described_class.allocate.__send__(:build_accessorials, shipment:) }
+
+    let(:package) { FreightKit::Package.new(480, { length:, width: 40, height: 40 }, :pallet, units: :imperial, quantity: 2) }
+    let(:shipment) { FreightKit::Shipment.new(accessorials: [], packages: [package]) }
+
+    context 'with a package shorter than 8 feet' do
+      let(:length) { 95 }
+
+      it { is_expected.to(be_empty) }
+    end
+
+    context 'with a package that rounds up to 8 feet' do
+      let(:length) { 95.5 }
+
+      it { is_expected.to(eq([{ Code: 'EXLEN', Factor: 96 }, { Code: 'EXLEN', Factor: 96 }])) }
+    end
+  end
 
   describe '#commit' do
     subject(:commit) { carrier.__send__(:commit, :rates, { headers: {}, method: :post, url: 'https://api.ccfs.com' }) }
