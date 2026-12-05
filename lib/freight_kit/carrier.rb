@@ -45,6 +45,10 @@ module FreightKit
       # @return [Boolean]
       def find_rates_with_declared_value? = false
 
+      # Whether {#find_shipment} is implemented.
+      # @return [Boolean]
+      def find_shipment_implemented? = implemented?(:search_reference)
+
       # The carrier's main office, from its public FMCSA registration.
       # @return [FreightKit::Address, nil]
       def headquarters = nil
@@ -418,6 +422,62 @@ module FreightKit
     #   includes 0 or more rate estimates for different shipping products
     def find_rates(shipment:) = raise NotImplementedError, "#find_rates is not supported by #{name}."
 
+    # Finds the one shipment at the carrier that matches our data. Carriers mix up which number is the BOL, the PO or the
+    # shipper number, so every reference is searched as every kind of number the carrier takes, and the carrier's
+    # shipments are then matched against our data in {SearchResult#assess}:
+    #
+    # 1. A shipment is ruled out when a postal code or country contradicts ours, or when its pickup or delivery date is
+    #    more than {SearchResult::DATE_TOLERANCE} from ours. Data the carrier does not return contradicts nothing.
+    # 2. A shipment that has one of our references under the same label (our `:bol_number` as its BOL) passes with one
+    #    matching postal code. Any other shipment must match both postal codes, because a number alone can be another
+    #    customer's shipment.
+    # 3. Passing shipments rank by labeled references, then matching postal codes, then how many references found them,
+    #    then matching dates, then the closest weight. Weight only ranks, since carriers reweigh.
+    # 4. The best one is the result, unless another one ranks the same.
+    #
+    # @example
+    #   carrier.find_shipment(
+    #     destination: Location.new(country: ActiveUtils::Country.find('US'), postal_code: '81625'),
+    #     origin: Location.new(country: ActiveUtils::Country.find('US'), postal_code: '90039'),
+    #     pickup_on: Date.new(2026, 11, 17),
+    #     references: { bol_number: '68408', po_number: '26837' }
+    #   ).result&.tracking_number # => "5056493"
+    #
+    # @param references [Hash{Symbol => String, Array<String>}, Array<String>] Our numbers for the shipment, by
+    #   `NUMBERS` label, or unlabeled.
+    # @param delivered_on [Date, nil]
+    # @param destination [FreightKit::Location, nil] Compared by country and postal code.
+    # @param origin [FreightKit::Location, nil] Compared by country and postal code.
+    # @param pickup_on [Date, nil] Carriers that search by date also need it to find older shipments.
+    # @param weight [Measured::Weight, nil]
+    # @raise [ArgumentError] Without `destination` or `origin`, or with a label outside `NUMBERS`.
+    # @return [FreightKit::SearchResponse] With a {ShipmentNotFoundError} when no shipment passes, or an
+    #   {AmbiguousShipmentError} when several rank the same.
+    def find_shipment(references:, delivered_on: nil, destination: nil, origin: nil, pickup_on: nil, weight: nil)
+      raise NotImplementedError, "#find_shipment is not supported by #{name}." unless self.class.find_shipment_implemented?
+      raise ArgumentError, "#{name}#find_shipment: pass `destination` or `origin`" if [destination, origin].none?
+
+      references = search_references(references)
+      values = references.values.flatten.flat_map { |reference| [reference, SearchResult.unlabel(reference)] }.uniq
+      candidates = values.flat_map do |reference|
+        search_reference(reference, destination:, origin:, pickup_on:).each { |candidate| candidate.matched_references = [reference] }
+      end
+      candidates = candidates.group_by(&:tracking_number).map do |_tracking_number, group|
+        group.first.tap { |candidate| candidate.matched_references = group.flat_map(&:matched_references).uniq }
+      end
+      criteria = { delivered_on:, destination:, origin:, pickup_on:, references:, weight: }
+      candidates = candidates.select { |candidate| candidate.assess(**criteria) }.sort_by(&:score).reverse
+      error = if candidates.empty?
+                ShipmentNotFoundError.new
+              elsif candidates.second&.score == candidates.first.score
+                AmbiguousShipmentError.new("#{candidates.count { |candidate| candidate.score == candidates.first.score }} shipments match")
+              end
+
+      SearchResponse.new(candidates:, error:, request: last_request, result: (candidates.first unless error))
+    rescue Error, HTTPX::Error, SystemCallError => e
+      SearchResponse.new(candidates: [], error: e, request: last_request)
+    end
+
     # Retrieves tracking information for a previous shipment
     #
     # @note Override with whatever you need to get a shipping label
@@ -470,6 +530,28 @@ module FreightKit
     # Use after building the request to save for later inspection.
     # @return [void]
     def save_request(request) = @last_request = request
+
+    # Finds the carrier's shipments that have the reference as any kind of number, for {#find_shipment}.
+    #
+    # @param reference [String]
+    # @param destination [FreightKit::Location, nil] For carriers whose searches need it.
+    # @param origin [FreightKit::Location, nil] For carriers whose searches need it.
+    # @param pickup_on [Date, nil] For carriers whose searches need it.
+    # @return [Array<FreightKit::SearchResult>] Empty when no shipment has the reference.
+    def search_reference(reference, destination:, origin:, pickup_on:)
+      raise NotImplementedError, "#{name}: #search_reference not implemented"
+    end
+
+    # @param references [Hash{Symbol => String, Array<String>}, Array<String>]
+    # @raise [ArgumentError] With a label outside `NUMBERS`.
+    # @return [Hash{Symbol, nil => Array<String>}] The references by label, `nil` for unlabeled ones.
+    def search_references(references)
+      references = { nil => references } unless references.is_a?(Hash)
+      unknown = references.keys.compact - NUMBERS
+      raise ArgumentError, "#{name}#find_shipment: unknown labels #{unknown.join(', ')}" if unknown.any?
+
+      references.transform_values { |values| Array(values).map { |value| value.to_s.squish }.compact_blank.uniq }.compact_blank
+    end
 
     # Calculates a timestamp that corresponds a given number of business days in the future
     #
