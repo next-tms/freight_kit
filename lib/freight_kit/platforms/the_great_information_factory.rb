@@ -533,7 +533,7 @@ module FreightKit
 
             break if next_api_event.blank?
 
-            if next_api_event[:description].include?('INTERLINE') && next_api_event[:date] == api_event[:date]
+            if next_api_event[:description]&.include?('INTERLINE') && next_api_event[:date] == api_event[:date]
               shipment_events << ShipmentEvent.new(date_time:, location:, type_code: :departed)
               next
             end
