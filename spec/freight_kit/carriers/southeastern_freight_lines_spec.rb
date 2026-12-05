@@ -30,8 +30,58 @@ describe FreightKit::Carriers::SoutheasternFreightLines do
   it { expect(described_class).not_to(be_create_pickup_implemented) }
   it { expect(described_class).to(be_find_rates_implemented) }
   it { expect(described_class).to(be_find_rates_with_declared_value) }
+  it { expect(described_class).to(be_find_shipment_implemented) }
   it { expect(described_class).not_to(be_pickup_number_is_tracking_number) }
   it { expect(described_class.required_credential_types).to(eq(%i[api])) }
+
+  describe '#find_shipment' do
+    subject(:search_response) { carrier.find_shipment(destination:, origin:, references: ['001002592209']) }
+
+    let(:destination) { FreightKit::Location.new(country: ActiveUtils::Country.find('US'), postal_code: '24592') }
+    let(:origin) { FreightKit::Location.new(country: ActiveUtils::Country.find('US'), postal_code: '23231-1234') }
+    let(:queries) { [] }
+    let(:tracing) do
+      <<~XML
+        <root>
+          <pro>
+            <proNumber>123456789</proNumber>
+            <pickupDate>05/04/2023</pickupDate>
+            <billOfLadingNumber>001002592209</billOfLadingNumber>
+            <purchaseOrderNumber/>
+            <shipper><city>RICHMOND</city><state>VA</state><zip>23231</zip></shipper>
+            <consignee><city>S BOSTON</city><state>VA</state><zip>24592</zip></consignee>
+            <weight>150</weight>
+          </pro>
+        </root>
+      XML
+    end
+
+    before do
+      allow(FreightKit::HTTPClient).to(receive(:get)) do |url, **|
+        queries << Rack::Utils.parse_query(URI.parse(url).query)
+        body = queries.last['Type'] == 'BL' ? tracing : '<root><error>No records found</error></root>'
+
+        instance_double(FreightKit::HTTPClient::Response, body:, code: 200)
+      end
+
+      search_response
+    end
+
+    it { expect(FreightKit::HTTPClient).to(have_received(:get).with(anything, hash_including(headers: { Accept: 'application/xml' })).twice) }
+    it { expect(queries.pluck('Type')).to(eq(['BL', 'PO'])) }
+    it { expect(queries.first).to(include('output' => 'XML', 'RefNum1' => '001002592209', 'ZipCode' => '23231')) }
+    it { expect(search_response.result.picked_up_on).to(eq(Date.new(2023, 5, 4))) }
+    it { expect(search_response.result.references).to(eq(bol_number: ['001002592209'])) }
+    it { expect(search_response.result.destination).to(have_attributes(city: 'S Boston', postal_code: '24592', province: 'VA')) }
+    it { expect(search_response.result.tracking_number).to(eq('123456789')) }
+    it { expect(search_response.result.weight).to(eq(Measured::Weight.new(150, :pounds))) }
+
+    context 'without an origin' do
+      let(:origin) { nil }
+
+      it { expect(queries.first).to(include('ZipCode' => '24592')) }
+    end
+  end
 
   describe '#build_rate_request' do
     let(:accessorials) { [] }
