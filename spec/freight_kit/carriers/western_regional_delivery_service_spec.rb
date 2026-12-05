@@ -9,6 +9,7 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
   it { expect(described_class).not_to(be_create_pickup_implemented) }
   it { expect(described_class).not_to(be_find_rates_implemented) }
   it { expect(described_class).not_to(be_find_rates_with_declared_value) }
+  it { expect(described_class).to(be_find_shipment_implemented) }
   it { expect(described_class).not_to(be_pickup_number_is_tracking_number) }
   it { expect(described_class.required_credential_types).to(eq(%i[website])) }
 
@@ -61,6 +62,43 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
           response(page('zInvoiceDetails.aspx', details))
         in [:post, _] then response(page(path.delete_prefix('/'), results))
         end
+      end
+    end
+
+    describe '#find_shipment' do
+      subject(:search_response) { carrier.find_shipment(destination:, references: { bol_number: '68319' }) }
+
+      let(:destination) { FreightKit::Location.new(country: ActiveUtils::Country.find('US'), postal_code: '84065') }
+      let(:details) { "#{super()}<span id=\"cphMain_lblBLNumber\">68319</span><span id=\"cphMain_lblPONumber\">26837</span>" }
+
+      let(:results) do
+        <<~HTML
+          <table id="cphMain_grvInvoice">
+            <tr><th></th><th>Ref #</th><th>PU Date</th><th>Del Date</th><th>Shipper</th><th>Consignee</th><th>Pcs</th><th>Wgt</th><th>Pro #</th></tr>
+            <tr>
+              <td><a href="javascript:__doPostBack('ctl00$cphMain$grvInvoice','Select$0')">View</a></td>
+              <td>68319</td><td>11/9/2026</td><td>11/16/2026</td><td>ACME</td><td>ROE</td><td>2</td><td>1,040</td><td>5515652</td>
+            </tr>
+          </table>
+        HTML
+      end
+
+      it { expect(search_response.result).to(have_attributes(delivered_on: Date.new(2026, 11, 16), picked_up_on: Date.new(2026, 11, 9))) }
+      it { expect(search_response.result.references).to(eq(bol_number: ['68319'], po_number: ['26837'])) }
+      it { expect(search_response.result.origin).to(have_attributes(city: 'Hacienda Heights', postal_code: '91745')) }
+      it { expect(search_response.result.tracking_number).to(eq('5515652')) }
+      it { expect(search_response.result.weight).to(eq(Measured::Weight.new(1_040, :pounds))) }
+
+      context 'with another customer\'s shipment' do
+        let(:destination) { FreightKit::Location.new(country: ActiveUtils::Country.find('US'), postal_code: '10001') }
+
+        it { expect(search_response.error).to(be_a(FreightKit::ShipmentNotFoundError)) }
+      end
+
+      context 'without results' do
+        let(:results) { '' }
+
+        it { expect(search_response.error).to(be_a(FreightKit::ShipmentNotFoundError)) }
       end
     end
 

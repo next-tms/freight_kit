@@ -51,7 +51,7 @@ __Note:__ `Carrier`s may extend `Platform`s and override them when their behavio
 |Southeastern Freight Lines         |           |   |        |       |✓    |✓     |        |
 |Tforce Worldwide                   |✓          |✓  |        |✓      |✓    |      |        |
 |Total Transportation & Distribution|✓          |✓  |        |       |✓    |      |✓       |
-|Western Regional Delivery Service  |           |✓  |        |       |     |      |✓       |
+|Western Regional Delivery Service  |           |✓  |        |       |     |✓     |✓       |
 
 ## Installation
 

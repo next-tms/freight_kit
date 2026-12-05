@@ -227,6 +227,34 @@ module FreightKit
         submit(cookies, results, '__EVENTARGUMENT' => 'Select$0', '__EVENTTARGET' => 'ctl00$cphMain$grvInvoice')
       end
 
+      # Searches the public tracking page, which finds every customer's shipments.
+      #
+      # @note The details swap pieces and weight, so the weight comes from the results.
+      # @see Carrier#search_reference
+      def search_reference(reference, **)
+        cookies = HTTPClient.cookie_jar
+        fields = { 'ctl00$cphMain$btnSearchRefNumber' => 'Search', 'ctl00$cphMain$txtRefNumber' => reference }
+        results = submit(cookies, fetch(cookies, request_url(:track)), fields)
+        rows = results.css('#cphMain_grvInvoice tr').map { |row| row.css('td').map { |cell| cell.text.squish } }
+        rows = rows.select { |cells| cells.size == 9 }
+
+        rows.each_with_index.filter_map do |(_, _, picked_up_on, delivered_on, _, _, _, weight, tracking_number), index|
+          next if tracking_number.blank?
+
+          details = submit(cookies, results, '__EVENTARGUMENT' => "Select$#{index}", '__EVENTTARGET' => 'ctl00$cphMain$grvInvoice')
+
+          SearchResult.new(
+            delivered_on: delivered_on.presence&.then { |value| ::Date.strptime(value, '%m/%d/%Y') },
+            destination: parse_api_city_state_zip(details.at('#cphMain_lblConsCSZ')&.text&.squish),
+            origin: parse_api_city_state_zip(details.at('#cphMain_lblShipperCSZ')&.text&.squish),
+            picked_up_on: picked_up_on.presence&.then { |value| ::Date.strptime(value, '%m/%d/%Y') },
+            references: { bol_number: details.at('#cphMain_lblBLNumber')&.text, po_number: details.at('#cphMain_lblPONumber')&.text },
+            tracking_number:,
+            weight: (Measured::Weight.new(weight.delete(',').to_d, :pounds) if weight.present?)
+          )
+        end
+      end
+
       def submit(cookies, page, fields)
         form = page.at('form')
         inputs = form.css('input[name]').reject { |input| ['button', 'image', 'submit'].include?(input['type']) }
