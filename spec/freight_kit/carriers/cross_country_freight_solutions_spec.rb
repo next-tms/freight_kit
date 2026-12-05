@@ -156,5 +156,13 @@ describe FreightKit::Carriers::CrossCountryFreightSolutions do
 
       it { expect(rate.prices.map(&:cents)).to(eq([29, 10_801, 31_481, 0])) }
     end
+
+    context 'when the rating profile is not active' do
+      subject(:error) { described_class.allocate.__send__(:parse_rate_response, shipment: nil, response:).error }
+
+      before { response.merge!('Message' => 'Rating profile is not active', 'TotalCharge' => 0.0) }
+
+      it { is_expected.to(be_a(FreightKit::InvalidCredentialsError)) }
+    end
   end
 end
