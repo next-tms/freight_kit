@@ -125,7 +125,7 @@ module FreightKit
           }
         end
 
-        def minimum_length_for_overlength_fees = Measured::Length.new(6, :feet)
+        def minimum_length_for_overlength_fees = Measured::Length.new(8, :feet)
         def name = 'CrossCountry Freight Solutions'
         def overlength_fees_require_tariff? = false
         def required_credential_types = %i[api_key]
@@ -170,11 +170,10 @@ module FreightKit
         accessorials << { Code: 'HAZMAT', Factor: 1 } if shipment.hazmat?
 
         shipment.packages.each do |package|
-          longest_dimension = [package.width(:inches), package.length(:inches)].max.ceil
+          length = longest_dimension(package).value.ceil
+          next if length < self.class.minimum_length_for_overlength_fees.convert_to(:inches).value
 
-          next if longest_dimension < 96
-
-          package.quantity.times { accessorials << { Code: 'EXLEN', Factor: longest_dimension } }
+          package.quantity.times { accessorials << { Code: 'EXLEN', Factor: length } }
         end
 
         shipment.accessorials.map do |accessorial|
