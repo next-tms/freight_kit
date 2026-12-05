@@ -503,6 +503,7 @@ module FreightKit
 
       def request_blueprint
         api_credentials = fetch_credential(:api)
+        raise InvalidCredentialsError, 'API credential needs an account number' if api_credentials.try(:account).blank?
 
         {
           request: {
