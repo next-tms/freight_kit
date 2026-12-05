@@ -12,4 +12,27 @@ describe FreightKit::Carriers::CrossCountryFreightSolutions do
   it { expect(described_class).not_to(be_pickup_number_is_tracking_number) }
   it { expect(described_class.required_credential_types).to(eq(%i[api_key])) }
   it { expect(described_class.us_mc_number).to(eq(209_657)) }
+
+  describe '#parse_rate_response' do
+    subject(:rate) { described_class.allocate.__send__(:parse_rate_response, shipment: nil, response:).rates.first }
+
+    let(:response) do
+      {
+        'AccessorialCharge' => 63.5,
+        'BaseCharge' => 150.33,
+        'EarliestDeliveryDate' => '2024-08-20T00:00:00-05:00',
+        'FuelCharge' => 48.11,
+        'HighCostCharge' => 0.0,
+        'Message' => '',
+        'MinCharge' => 108.0,
+        'PickupDate' => '2024-08-19T00:00:00-05:00',
+        'QuoteExpiryDate' => '2024-09-18T00:00:00-05:00',
+        'QuoteNum' => 'QA60482338',
+        'TotalCharge' => 261.94
+      }
+    end
+
+    it { expect(rate.prices.map(&:description)).to(eq(['AccessorialCharge', 'BaseCharge', 'FuelCharge', 'HighCostCharge'])) }
+    it { expect(rate.total_cents).to(eq(26_194)) }
+  end
 end

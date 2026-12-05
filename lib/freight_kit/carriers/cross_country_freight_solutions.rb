@@ -371,7 +371,7 @@ module FreightKit
 
         prices = []
 
-        ['AccessorialCharge', 'FuelCharge', 'HighCostCharge', 'MinCharge'].each do |charge_line_key|
+        ['AccessorialCharge', 'BaseCharge', 'FuelCharge', 'HighCostCharge'].each do |charge_line_key|
           charge_line = response[charge_line_key]
           next unless charge_line
 
