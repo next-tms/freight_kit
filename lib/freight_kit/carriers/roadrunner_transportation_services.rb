@@ -207,17 +207,15 @@ module FreightKit
         domains: {
           documents: 'tools.rrts.com',
           rates: 'webservices.rrts.com',
-          track: 'webservices.rrts.com',
-          tracking_number_from_pickup_number: 'tools.rrts.com'
+          track: 'webservices.rrts.com'
         },
         endpoints: {
           documents: '/LTLTrack/TrackingShipment/ViewDocument',
           rates: '/rating/ratequote.asmx?wsdl',
-          track: '/TrackWebApi/api/values',
-          tracking_number_from_pickup_number: '/LTLTrack/?searchValues=%%PICKUP_NUMBER%%'
+          track: '/TrackWebApi/api/values'
         },
         soap: { namespaces: { rates: 'https://webservices.rrts.com/ratequote/' } },
-        use_ssl: { documents: true, rates: false, track: true, tracking_number_from_pickup_number: false }
+        use_ssl: { documents: true, rates: false, track: true }
       }.freeze
       DOCUMENT_TYPES = { bol: 'BOL', pod: 'POD' }.freeze
       EVENTS = {
@@ -235,6 +233,12 @@ module FreightKit
           trailer_unloaded: 'UNL'
         }
       }.freeze
+      SEARCH_REFERENCES = {
+        'BOLNumber' => :bol_number,
+        'OrderNumber' => :order_number,
+        'PickupNumber' => :pickup_number,
+        'PONumber' => :po_number
+      }.freeze
 
       # Documents
 
@@ -242,10 +246,6 @@ module FreightKit
         response = commit_tracking_request(tracking_number)
 
         parse_tracking_response(response)
-      end
-
-      def find_tracking_number_from_pickup_number(pickup_number, _date)
-        parse_tracking_number_from_pickup_number_response(pickup_number)
       end
 
       def pod(tracking_number) = parse_document_response(:pod, tracking_number)
@@ -403,6 +403,9 @@ module FreightKit
         amount * -1
       end
 
+      # @return [Date, nil] `nil` for the API's blank `0001-01-01T00:00:00`.
+      def parse_api_date(date_time) = (::Date.parse(date_time) unless date_time.blank? || date_time.start_with?('0001-'))
+
       def parse_api_date_time(date_time, location)
         return if date_time.blank? || date_time == '0001-01-01T00:00:00'
 
@@ -522,22 +525,6 @@ module FreightKit
         rate_response
       end
 
-      def parse_tracking_number_from_pickup_number_response(pickup_number)
-        url = request_url(:tracking_number_from_pickup_number).sub('%%PICKUP_NUMBER%%', pickup_number.to_s)
-
-        begin
-          doc = Nokogiri::HTML(URI.parse(url).open)
-        rescue OpenURI::HTTPError, Errno::EHOSTUNREACH
-          return
-        end
-
-        pro = doc.css('#lblProNumber')&.text
-
-        return if pro.blank? || pro.downcase.include?('not available')
-
-        pro
-      end
-
       def parse_tracking_response(response)
         tracking_response = TrackingResponse.new(carrier: self, request: last_request, response:)
 
@@ -636,6 +623,38 @@ module FreightKit
       def request_url(action)
         scheme = API.dig(:use_ssl, action) ? 'https://' : 'http://'
         "#{scheme}#{API.dig(:domains, action)}#{API.dig(:endpoints, action)}"
+      end
+
+      # Searches the tracking API, which finds shipments by PRO or pickup number, but not by BOL or PO number.
+      #
+      # @see Carrier#search_reference
+      def search_reference(reference, **)
+        response = HTTPClient.get("#{request_url(:track)}/#{ERB::Util.url_encode(reference)}", proxy_url:)
+        raise HTTPError.new(body: response.body, code: response.code) unless response.code == 200
+
+        shipment = JSON.parse(response.body.to_s).dig('SearchResults', 0, 'Shipment').to_h
+        tracking_number = shipment['ProNumber']
+        return [] if tracking_number.blank? || tracking_number.casecmp?('Not Available')
+
+        picked_up = shipment['Comments'].to_a.find { |comment| comment['ActivityCode'] == EVENTS.dig(:types, :picked_up) }
+
+        [
+          SearchResult.new(
+            delivered_on: parse_api_date(shipment['DeliveredDateTime']),
+            destination: search_location(shipment['Consignee']),
+            origin: search_location(shipment['Origin']),
+            picked_up_on: parse_api_date(picked_up&.dig('StatusDateTime')),
+            references: shipment.slice(*SEARCH_REFERENCES.keys).transform_keys(SEARCH_REFERENCES),
+            tracking_number:,
+            weight: (Measured::Weight.new(shipment['Weight'].to_d, :pounds) if shipment['Weight'].to_d.positive?)
+          )
+        ]
+      end
+
+      def search_location(data)
+        return if data.blank?
+
+        Location.new(city: data['City']&.titleize, postal_code: data['PostalCode'], province: data['State'])
       end
 
       def strip_date(str) = str ? str.split(/[A|P]M /)[1] : nil

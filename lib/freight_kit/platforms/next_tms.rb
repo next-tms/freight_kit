@@ -158,8 +158,6 @@ module FreightKit
         tracking_response
       end
 
-      def find_tracking_number_from_pickup_number(pickup_number, _date) = pickup_number
-
       # Downloads the invoice that the API key's customer received. {ORM::Invoice} lists them.
       #
       # @param tracking_number [String] The load ID, or the carrier's PRO.

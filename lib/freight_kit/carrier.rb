@@ -486,10 +486,6 @@ module FreightKit
       raise NotImplementedError, "#find_tracking_info is not supported by #{name}."
     end
 
-    def find_tracking_number_from_pickup_number(pickup_number, date)
-      raise NotImplementedError, "#{name}: #find_tracking_number_from_pickup_number not supported"
-    end
-
     # Asks the carrier for the shipment's invoice: its amounts and lines, and its document.
     #
     # @param [String] tracking_number Tracking number.
