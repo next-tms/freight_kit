@@ -155,7 +155,21 @@ module FreightKit
         def website_url = 'https://www.xpo.com'
       end
 
-      API = { domain: 'api.ltl.xpo.com', endpoints: { rates: '/rating/1.0/ratequotes', token: '/token' }, use_ssl: true }.freeze
+      API = {
+        domain: 'api.ltl.xpo.com',
+        endpoints: { rates: '/rating/1.0/ratequotes', search: '/tracking/1.0/shipments/shipment-status-details', token: '/token' },
+        use_ssl: true
+      }.freeze
+      # `suppRef` `referenceTypeCd`s, as `Carrier::NUMBERS` labels
+      REFERENCE_LABELS = {
+        'BL' => :bol_number,
+        'BOL' => :bol_number,
+        'PO' => :po_number,
+        'PO#' => :po_number,
+        'PRO#' => :tracking_number,
+        'SI' => :order_number,
+        'SN#' => :order_number
+      }.freeze
 
       # Documents
 
@@ -307,17 +321,37 @@ module FreightKit
 
         if error.blank?
           return json if (200..299).include?(response.code)
-        else
-          case response.code
-          when 401
-            raise FreightKit::InvalidCredentialsError
-          end
+        elsif response.code == 401 || json[:error] == 'invalid_grant'
+          raise FreightKit::InvalidCredentialsError, error
         end
 
         raise FreightKit::ResponseError, error
       end
 
+      # @param address [Hash, nil] An address, e.g. `shipperAddr`.
+      # @return [Location, nil]
+      # @note `countryCd` is often blank, so the postal code tells Canada from the US.
+      def parse_address(address)
+        return if address.blank?
+
+        postal_code = address[:postalCd].presence
+        country = address[:countryCd].presence || (postal_code.to_s.match?(/[a-z]/i) ? 'CA' : 'US')
+
+        Location.new(
+          address1: address[:addressLine1].presence,
+          address2: address[:addressLine2].presence,
+          city: address[:cityName].presence&.titleize,
+          country: ActiveUtils::Country.find(country),
+          postal_code:,
+          province: address[:stateCd].presence
+        )
+      end
+
       def parse_amount(amount) = (amount.to_f * 100).to_i
+
+      # @param milliseconds [Integer, nil] Milliseconds since the epoch, which the API gives dates in.
+      # @return [Date, nil]
+      def parse_milliseconds(milliseconds) = milliseconds&.then { |value| Time.at(value / 1000).utc.to_date }
 
       def parse_rate_response(shipment:, response:)
         rate_response = RateResponse.new(request: last_request, response:)
@@ -407,6 +441,33 @@ module FreightKit
       def request_url(action)
         scheme = API.dig(:use_ssl, action) ? 'https://' : 'http://'
         "#{scheme}#{API.dig(:domains, action)}#{API.dig(:endpoints, action)}"
+      end
+
+      # Searches any kind of reference.
+      #
+      # @note Pickup dates are milliseconds since the epoch.
+      # @see Carrier#search_reference
+      def search_reference(reference, **)
+        request = { headers: build_headers, method: :get, url: "#{build_url(:search)}?#{{ referenceNumbers: [reference] }.to_query}" }
+        save_request(request)
+
+        commit(request).dig(:data, :shipmentStatusDtls).to_a.filter_map do |details|
+          next if details[:proNbr].blank?
+
+          weight = details.dig(:totWeight, :weight)
+
+          references = details[:suppRef].to_a.group_by { |supp_ref| REFERENCE_LABELS.fetch(supp_ref[:referenceTypeCd].to_s.upcase, :other) }
+
+          SearchResult.new(
+            delivered_on: parse_milliseconds(details[:finalDlvrDate]),
+            destination: parse_address(details[:consigneeAddr]),
+            origin: parse_address(details[:shipperAddr]),
+            picked_up_on: parse_milliseconds(details[:pkupDate]),
+            references: references.transform_values { |supp_refs| supp_refs.pluck(:reference) },
+            tracking_number: details[:proNbr].to_s,
+            weight: (Measured::Weight.new(weight, :pounds) if weight.present?)
+          )
+        end
       end
 
       # Tracking
