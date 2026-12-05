@@ -70,6 +70,12 @@ describe FreightKit::Carriers::Saia do
       it { expect(search_response.error).to(be_a(FreightKit::InvalidCredentialsError)) }
     end
 
+    context 'without an account' do
+      let(:carrier) { described_class.new(FreightKit::Credential.new(password: 'password', type: :api, username: 'user')) }
+
+      it { expect(search_response.error).to(be_a(FreightKit::InvalidCredentialsError)) }
+    end
+
     context 'without an origin' do
       let(:origin) { nil }
 
