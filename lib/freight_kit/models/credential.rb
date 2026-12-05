@@ -61,7 +61,7 @@ module FreightKit
                      end
 
       requirements.each_key do |k|
-        raise ArgumentError, "Credential#new: `#{k}` cannot be blank" if hash[k].blank?
+        raise InvalidCredentialsError, "Credential#new: `#{k}` cannot be blank" if hash[k].blank?
 
         unless hash[k].is_a?(requirements[k])
           raise ArgumentError, "Credential#new: `#{k}` must be a #{requirements[k]}, got #{hash[k].class}"

@@ -336,7 +336,7 @@ module FreightKit
 
       if missing_credential_types.any?
         message = "#{name}#new: `Credential` of type(s) missing: #{missing_credential_types.join(', ')}"
-        raise ArgumentError, message
+        raise InvalidCredentialsError, message
       end
 
       @credentials = credentials
