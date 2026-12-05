@@ -189,6 +189,7 @@ module FreightKit
           trailer_closed: 'load trailer'
         }
       }.freeze
+      SEARCH_OPERATIONS = { BLNumber: :get_by_bl_number, PONumber: :get_by_po_number, ShipperNumber: :get_by_shipper_number }.freeze
 
       # Documents
 
@@ -278,7 +279,7 @@ module FreightKit
         request
       end
 
-      def commit(action, request)
+      def commit(action, request, operation: API.dig(:actions, action))
         client_args = { wsdl: request_url(action), convert_request_keys_to: :none, env_namespace: :soap, element_form_default: :qualified }
 
         call_args = { message: request_blueprint.deep_merge(request) }
@@ -288,8 +289,22 @@ module FreightKit
           action:,
           client_args:,
           call_args:,
-          soap_operation: API.dig(:actions, action)
+          soap_operation: operation
         ).call&.to_hash&.with_indifferent_access
+      end
+
+      def parse_api_account_location(account)
+        return if account.blank?
+
+        address1 = account.values_at(:address1, :address2).compact_blank.map { |line| line.squish.titleize }.join(', ')
+
+        Location.new(
+          address1:,
+          city: account[:city]&.squish&.titleize,
+          country: ActiveUtils::Country.find('USA'),
+          postal_code: account[:zipcode]&.strip,
+          province: account[:state]&.strip&.upcase
+        )
       end
 
       def parse_api_date_time(date_time, location)
@@ -424,31 +439,8 @@ module FreightKit
           return tracking_response
         end
 
-        address1 = [search_result.dig(:shipper, :address1), search_result.dig(:shipper, :address2)]
-                   .select(&:present?)
-                   .map { |line| line.squish.strip.titleize }
-                   .join(', ')
-
-        shipper_location = Location.new(
-          address1:,
-          city: search_result.dig(:shipper, :city)&.squish&.titleize,
-          province: search_result.dig(:shipper, :state)&.strip&.upcase,
-          postal_code: search_result.dig(:shipper, :zipcode)&.strip,
-          country: ActiveUtils::Country.find('USA')
-        )
-
-        address1 = [search_result.dig(:consignee, :address1), search_result.dig(:consignee, :address2)]
-                   .select(&:present?)
-                   .map { |line| line.squish.strip.titleize }
-                   .join(', ')
-
-        receiver_location = Location.new(
-          address1:,
-          city: search_result.dig(:consignee, :city)&.squish&.titleize,
-          province: search_result.dig(:consignee, :state)&.strip&.upcase,
-          postal_code: search_result.dig(:consignee, :zipcode)&.strip,
-          country: ActiveUtils::Country.find('USA')
-        )
+        shipper_location = parse_api_account_location(search_result[:shipper])
+        receiver_location = parse_api_account_location(search_result[:consignee])
 
         api_date_time = search_result[:delivery_date_time_arrive]
         actual_delivery_date = parse_api_date_time(api_date_time, receiver_location)
@@ -507,6 +499,8 @@ module FreightKit
         tracking_response
       end
 
+      def postal_code(location) = location.postal_code.to_s.upcase.delete(' ').split('-').first
+
       def request_blueprint
         api_credentials = fetch_credential(:api)
 
@@ -524,6 +518,52 @@ module FreightKit
       def request_url(action)
         scheme = API[:use_ssl] ? 'https://' : 'http://'
         "#{scheme}#{API[:domain]}#{API.dig(:endpoints, action)}"
+      end
+
+      # Searches the reference as a BOL, PO and shipper number.
+      #
+      # @note The API needs both postal codes, and answers searches that find nothing with the `Code` `DNF`.
+      # @see Carrier#search_reference
+      def search_reference(reference, destination:, origin:, **)
+        return [] if destination&.postal_code.blank? || origin&.postal_code.blank?
+
+        postal_codes = { DestinationZipcode: postal_code(destination), OriginZipcode: postal_code(origin) }
+
+        SEARCH_OPERATIONS.filter_map do |field, operation|
+          request = { request: { field => reference, **postal_codes } }
+          save_request(request)
+          response = commit(:track, request, operation:)
+          raise response[:error] if response[:error].is_a?(Error)
+
+          result = response.dig(:"#{operation}_response", :"#{operation}_result")
+          next if result.blank? || result[:code] == 'DNF'
+
+          if result[:code].present?
+            message = result[:message].presence || result[:code]
+            raise InvalidCredentialsError, message if message.match?(/authenticat|password|user ?id/i)
+
+            raise ResponseError, message
+          end
+
+          next if result[:pro_number].to_i.zero?
+
+          references = {
+            bol_number: result[:bl_number],
+            order_number: result[:shipper_number],
+            other: result[:reference_number],
+            po_number: result[:po_number]
+          }
+
+          SearchResult.new(
+            delivered_on: result[:delivery_date_time].presence&.to_date,
+            destination: parse_api_account_location(result[:consignee]),
+            origin: parse_api_account_location(result[:shipper]),
+            picked_up_on: result[:pickup_date_time].presence&.to_date,
+            references: references.transform_values { |value| value unless value == 'NS' },
+            tracking_number: result[:pro_number].to_i.to_s,
+            weight: result[:shipping_weight].presence&.then { |value| Measured::Weight.new(value.to_d, :pounds) }
+          )
+        end
       end
     end
   end

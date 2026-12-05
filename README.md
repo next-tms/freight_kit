@@ -47,7 +47,7 @@ __Note:__ `Carrier`s may extend `Platform`s and override them when their behavio
 |Peninsula Truck Lines              |           |   |        |       |✓    |      |        |
 |RE Logistics                       |✓          |✓  |✓       |✓      |✓    |      |✓       |
 |Roadrunner Transportation Services |✓          |✓  |        |       |✓    |      |✓       |
-|Saia                               |           |   |        |✓      |✓    |      |✓       |
+|Saia                               |           |   |        |✓      |✓    |✓     |✓       |
 |Southeastern Freight Lines         |           |   |        |       |✓    |      |        |
 |Tforce Worldwide                   |✓          |✓  |        |✓      |✓    |      |        |
 |Total Transportation & Distribution|✓          |✓  |        |       |✓    |      |✓       |
