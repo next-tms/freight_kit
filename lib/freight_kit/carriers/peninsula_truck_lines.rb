@@ -36,7 +36,6 @@ module FreightKit
         def maximum_weight = Measured::Weight.new(10_000, :pounds)
         def minimum_length_for_overlength_fees = Measured::Length.new(6, :feet)
         def name = 'Peninsula Truck Lines'
-        def overlength_fees_require_tariff? = false
         def rates_with_excessive_length_fees? = false
         def required_credential_types = %i[api]
         def requirements = %i[credentials]
