@@ -129,7 +129,14 @@ module FreightKit
         end
       end
 
-      API = Platforms::CarrierLogistics::API.deep_merge(carrier_code: 'fro').freeze
+      API = Platforms::CarrierLogistics::API.deep_merge(
+        carrier_code: 'fro',
+        endpoints: { notes: '/scripts/@CARRIER_CODE@.pol/boldetail.htm?' },
+        use_ssl: { notes: true }
+      ).freeze
+      NOTE = %r{\A(?<date_time>\d{2}/\d{2}/\d{4} \d{2}:\d{2}) (?<text>.+)\z}
+      NOTE_LOCATED = /\ALINE HAUL UNIT CURRENT LOCATION IS (?<city_state>[A-Z][A-Z .'-]*, [A-Z]{2})\b/
+      NOTE_TERMINAL = /\A(?:AVAILABLE|COMPLETED TRANSFER) (?<city_state>[A-Z][A-Z .'-]*, [A-Z]{2})\b/
 
       # Documents
 
@@ -153,7 +160,69 @@ module FreightKit
 
       # Tracking
 
+      # @return [Array<Array(String, String)>] Each note's local date/time and text, oldest first.
+      def fetch_notes(tracking_number)
+        url = build_url(:notes, query: { language: 'ENGLISH', wbtn: 'PRO', wpro1: tracking_number })
+        cell = Nokogiri::HTML(HTTPClient.get(url, proxy_url:).body).at('th:contains("Notes:") + td')
+        return [] if cell.nil?
+
+        notes = cell.xpath('text()').filter_map do |node|
+          match = NOTE.match(node.text.squish)
+          [::Time.strptime(match[:date_time], '%m/%d/%Y %H:%M').to_fs(:db), match[:text]] if match
+        end
+
+        notes.reverse
+      rescue HTTPX::Error
+        []
+      end
+
+      def parse_tracking_response(tracking_number, response:)
+        tracking_response = super
+        return tracking_response if tracking_response.error.present?
+
+        notes = fetch_notes(tracking_number)
+        locate_arrivals(tracking_response.shipment_events, notes)
+
+        shipment_events = tracking_response.shipment_events + parse_located_events(notes)
+        if shipment_events.all? { |event| event.date_time&.date_time_with_zone }
+          shipment_events.sort_by! { |event| event.date_time.date_time_with_zone }
+        end
+
+        tracking_response.shipment_events = shipment_events
+        tracking_response
+      end
+
       # protected
+
+      def locate_arrivals(shipment_events, notes)
+        shipment_events.each do |event|
+          next if event.type_code != :arrived_at_terminal || event.location.present? || event.date_time.blank?
+
+          local_date_time = event.date_time.local_date_time
+          terminal = notes.lazy.filter_map do |note_date_time, text|
+            NOTE_TERMINAL.match(text) if note_date_time.to_date >= local_date_time.to_date
+          end.first
+          next if terminal.nil?
+
+          event.location = parse_api_city_state(terminal[:city_state])
+          event.date_time = ::FreightKit::DateTime.new(local_date_time:, location: event.location)
+        end
+      end
+
+      def parse_located_events(notes)
+        events = notes.filter_map do |local_date_time, text|
+          match = NOTE_LOCATED.match(text)
+          next if match.nil?
+
+          location = parse_api_city_state(match[:city_state])
+          date_time = ::FreightKit::DateTime.new(local_date_time:, location:)
+          next if date_time.date_time_with_zone.nil?
+
+          ShipmentEvent.new(date_time:, location:, type_code: :located)
+        end
+
+        events.chunk_while { |a, b| [a.location.city, a.location.province] == [b.location.city, b.location.province] }.map(&:first)
+      end
 
       # Documents
 

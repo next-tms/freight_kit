@@ -49,4 +49,80 @@ describe FreightKit::Carriers::STG do
       it { is_expected.not_to(include('AMAZON')) }
     end
   end
+
+  describe '#find_tracking_info' do
+    subject(:tracking_response) { carrier.find_tracking_info('3176892') }
+
+    let(:carrier) { described_class.new([FreightKit::Credential.new(type: :api, username: 'user', password: 'pass')]) }
+    let(:locations) { tracking_response.shipment_events.map { |event| [event.type_code, event.location&.city] } }
+
+    let(:notes) do
+      <<~HTML
+        <table><tr valign="top"><th align="right">Notes:</th><td align="left">12/03/2026 09:03 AVAILABLE NORTH BERGEN, NJ<br />
+        12/02/2026 08:27 LINE HAUL UNIT CURRENT LOCATION IS NJ. ETA TO THE UNLOADING TERMINAL IS 12/2 BY 1700.<br />
+        11/29/2026 11:03 LINE HAUL UNIT CURRENT LOCATION IS KEARNY, NJ 11/30/26 @ 0700<br />
+        11/23/2026 08:48 LINE HAUL UNIT CURRENT LOCATION IS DESERT, NM. ETA TO THE UNLOADING TERMINAL IS 12/2 BY 1700.<br />
+        11/22/2026 16:08 LINE HAUL UNIT CURRENT LOCATION IS TUCSON, AZ 11/30/26 @ 0700<br />
+        11/22/2026 11:08 LINE HAUL UNIT CURRENT LOCATION IS YUMA, AZ 11/30/26 @ 0700<br />
+        11/22/2026 10:03 LINE HAUL UNIT CURRENT LOCATION IS YUMA, AZ 11/30/26 @ 0700<br />
+        11/20/2026 09:03 AVAILABLE COMPTON, CA</td></tr></table>
+      HTML
+    end
+
+    let(:protrace) do
+      <<~XML
+        <protrace>
+          <origcity>Los Angeles</origcity>
+          <origstate>CA</origstate>
+          <destcity>Hatfield</destcity>
+          <deststate>PA</deststate>
+          <shiphists>
+            <shiphist><histcode>Trailer Arrived</histcode><histdate>2026-12-02</histdate><histtime>14:48</histtime><histremarks>Unloading Terminal</histremarks></shiphist>
+            <shiphist><histcode>Trailer Departed</histcode><histdate>2026-11-21</histdate><histtime>12:00</histtime><histremarks>En Route</histremarks></shiphist>
+            <shiphist><histcode>Picked Up</histcode><histdate>2026-11-19</histdate><histtime>12:36</histtime><histremarks>Los Angeles, CA</histremarks></shiphist>
+          </shiphists>
+        </protrace>
+      XML
+    end
+
+    def response(body, mime_type)
+      content_type = instance_double(HTTPX::ContentType, mime_type:)
+      FreightKit::HTTPClient::Response.new(instance_double(HTTPX::Response, body:, content_type:, headers: {}, status: 200))
+    end
+
+    before do
+      allow(FreightKit::HTTPClient).to(receive(:get)) do |url, **|
+        url.include?('boldetail.htm') ? response(notes, 'text/html') : response(protrace, 'text/xml')
+      end
+    end
+
+    it do
+      expect(locations).to(
+        eq(
+          [
+            [:picked_up, 'Los Angeles'],
+            [:departed, 'Los Angeles'],
+            [:located, 'Yuma'],
+            [:located, 'Tucson'],
+            [:located, 'Kearny'],
+            [:arrived_at_terminal, 'North Bergen']
+          ]
+        )
+      )
+    end
+
+    it { expect(tracking_response.status).to(eq(:arrived_at_terminal)) }
+
+    context 'when the notes request fails' do
+      before { allow(FreightKit::HTTPClient).to(receive(:get).with(/boldetail\.htm/, any_args).and_raise(HTTPX::Error)) }
+
+      it { expect(locations).to(eq([[:picked_up, 'Los Angeles'], [:departed, 'Los Angeles'], [:arrived_at_terminal, nil]])) }
+    end
+
+    context 'without notes' do
+      let(:notes) { '' }
+
+      it { expect(locations).to(eq([[:picked_up, 'Los Angeles'], [:departed, 'Los Angeles'], [:arrived_at_terminal, nil]])) }
+    end
+  end
 end
