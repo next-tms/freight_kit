@@ -298,6 +298,22 @@ module FreightKit
         JSON.parse(response.body)
       end
 
+      def parse_address(address)
+        return if address.blank?
+
+        postal_code = address['Zip'].presence
+        country = address['Country'].presence || (postal_code.to_s.match?(/[a-z]/i) ? 'CA' : 'US')
+
+        Location.new(
+          address1: address['Address1'].presence,
+          address2: address['Address2'].presence,
+          city: address['City'].presence&.titleize,
+          country: ActiveUtils::Country.find(country),
+          postal_code:,
+          province: address['State'].presence
+        )
+      end
+
       def parse_document_response(type, tracking_number)
         # Tracking Endpoint returns Images for the Shipment
         request = build_request(:track, query: { ReferenceNum: tracking_number })
@@ -403,6 +419,39 @@ module FreightKit
         TrackingResponse.new(carrier: self, request: last_request, response:)
 
         # TODO
+      end
+
+      # @param type [String, nil] A reference's `Type`, e.g. "Pro Num".
+      # @return [Symbol] A `Carrier::NUMBERS` label, or `:other`.
+      # @note The other types are "Freight Bill Num", "Reference Num", "Related Freight Bill Num" and "Statement Num",
+      #   and "Reference Num" holds BOL, PO and shipper numbers alike.
+      def reference_label(type) = type.to_s.casecmp?('Pro Num') ? :tracking_number : :other
+
+      # Searches any kind of reference, among shipments picked up within 3 days of `pickup_on`, or in the past week.
+      #
+      # @note The API searches at most 7 days of pickups, and only today's by default.
+      # @see Carrier#search_reference
+      def search_reference(reference, pickup_on:, **)
+        dates = pickup_on ? [pickup_on - 3.days, pickup_on + 3.days] : [::Date.current - 6.days, ::Date.current]
+        query = { BeginDate: dates.first.iso8601, EndDate: dates.last.iso8601, ReferenceNum: reference }
+
+        Array.wrap(commit(:track, build_request(:track, query:))).filter_map do |track|
+          next if track['ProNum'].blank?
+
+          references = track['Reference'].to_a.group_by { |reference| reference_label(reference['Type']) }
+          references = references.transform_values { |list| list.pluck('Number') }
+          references[:other] = [*references[:other], *track.values_at('FreightBillNum', 'PrimaryReferenceNum')]
+
+          SearchResult.new(
+            delivered_on: track['DeliveryDate'].presence&.to_date,
+            destination: parse_address(track['ConsigneeAddress']),
+            origin: parse_address(track['ShipperAddress']),
+            picked_up_on: track['PickupDate'].presence&.to_date,
+            references:,
+            tracking_number: track['ProNum'],
+            weight: (Measured::Weight.new(track['TotalWeight'].to_d, :pounds) if track['TotalWeight'].present?)
+          )
+        end
       end
     end
   end
