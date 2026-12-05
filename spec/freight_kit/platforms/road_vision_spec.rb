@@ -110,6 +110,51 @@ describe FreightKit::Platforms::RoadVision do
     end
   end
 
+  describe '#find_shipment' do
+    subject(:search_response) { carrier.find_shipment(destination:, references: { bol_number: '19318' }, weight:) }
+
+    let(:destination) { shipment.destination }
+
+    let(:found) do
+      general_info = { 'BOLnumber' => '19318', pro_number: '1234', shipment_date: '11/02/2026', total_weight: '7,680' }
+
+      json_response(error_message: '', general_info:, ship_from: { city: 'SEATTLE', zip: '98101' }, ship_to: { zip: '78701' })
+    end
+    let(:queries) { [] }
+    let(:weight) { Measured::Weight.new(7_500, :pounds) }
+
+    before do
+      allow(FreightKit::HTTPClient).to(receive(:request)) do |_verb, _url, query:, **|
+        queries << query
+        query['SearchType'] == 2 ? found : json_response(error_message: 'No record found')
+      end
+    end
+
+    it { expect(search_response.error).to(be_nil) }
+
+    it { expect(search_response.result).to(have_attributes(picked_up_on: Date.new(2026, 11, 2), references: { bol_number: ['19318'] })) }
+    it { expect(search_response.result.tracking_number).to(eq('1234')) }
+    it { expect(search_response.result.origin).to(have_attributes(postal_code: '98101')) }
+    it { expect(search_response.result.weight).to(eq(Measured::Weight.new(7_680, :pounds))) }
+
+    it do
+      search_response
+      expect(queries.map { |query| query.values_at('SearchFor', 'SearchType') }).to(eq([2, 5, 3, 4].map { |type| ['19318', type] }))
+    end
+
+    context 'with invalid credentials' do
+      let(:found) { json_response(error_message: 'Invalid logon or password') }
+
+      it { expect(search_response.error).to(be_a(FreightKit::InvalidCredentialsError)) }
+    end
+
+    context 'with another shipment that has the reference' do
+      let(:destination) { shipment.origin }
+
+      it { expect(search_response.error).to(be_a(FreightKit::ShipmentNotFoundError)) }
+    end
+  end
+
   describe '#find_tracking_info' do
     subject(:tracking_response) { carrier.find_tracking_info('1234') }
 

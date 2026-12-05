@@ -45,8 +45,8 @@ module FreightKit
       JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json' }.freeze
       # The `ErrorInfo` of `FetchInvoiceListByPro` for shipments that are not invoiced yet
       NO_INVOICES_MESSAGE = /no corresponding invoices/i
-      # The `SearchType` that looks shipments up by PRO
-      PRO_SEARCH_TYPE = 1
+      # `SearchType`s, by the number that `SearchFor` holds
+      SEARCH_TYPES = { bol: 2, carrier_pro: 5, po: 3, pro: 1, sid: 4 }.freeze
       # Response keys that `String#underscore` misses
       UNDERSCORED_KEYS = {
         'BOLnumber' => :bol_number,
@@ -160,7 +160,7 @@ module FreightKit
         }
       end
 
-      def build_tracking_request(tracking_number) = { search_for: tracking_number, search_type: PRO_SEARCH_TYPE }
+      def build_tracking_request(tracking_number) = { search_for: tracking_number, search_type: SEARCH_TYPES[:pro] }
 
       def camelize_keys(hash) = hash.deep_transform_keys { |key| CAMELIZED_KEYS[key] || key.to_s.camelize }
 
@@ -337,6 +337,34 @@ module FreightKit
         )
 
         tracking_response
+      end
+
+      # Searches the reference as each kind of number in `SEARCH_TYPES` but the PRO.
+      #
+      # @note The API answers searches that find nothing, and rejected logins, with an `ErrorMessage`.
+      # @see Carrier#search_reference
+      def search_reference(reference, **)
+        SEARCH_TYPES.except(:pro).values.filter_map do |search_type|
+          data = parse(commit(:track, { search_for: reference, search_type: }))
+          error = parse_error(data, key: :error_message)
+          raise InvalidCredentialsError, error.message if error&.message&.match?(/authenticat|logon|password/i)
+
+          info = data[:general_info].to_h if error.nil?
+          tracking_number = text(info.to_h[:pro_number])
+          next if tracking_number.nil?
+
+          delivered = data[:status_list].to_a.find { |status| text(status[:status_code])&.upcase == self.class::EVENTS[:delivered] }
+
+          SearchResult.new(
+            delivered_on: delivered&.then { |status| date(status[:status_date]) },
+            destination: location(data[:ship_to]),
+            origin: location(data[:ship_from]),
+            picked_up_on: date(info[:shipment_date]),
+            references: { bol_number: info[:bol_number], order_number: info[:sid_number], po_number: info[:po_number] },
+            tracking_number:,
+            weight: text(info[:total_weight])&.then { |value| Measured::Weight.new(value.delete('^0-9.').to_d, :pounds) }
+          )
+        end
       end
 
       # Statuses have no location, so events take the origin or destination when they happen there
