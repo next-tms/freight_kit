@@ -35,8 +35,18 @@ describe FreightKit::Carriers::CrossCountryFreightSolutions do
     it { expect(rate.prices.map(&:description)).to(eq(['AccessorialCharge', 'BaseCharge', 'FuelCharge', 'HighCostCharge'])) }
     it { expect(rate.total_cents).to(eq(26_194)) }
 
+    context 'when the charges do not add up to `TotalCharge`' do
+      before { response.merge!('TotalCharge' => 262.94) }
+
+      it { expect(rate.prices.last.cents).to(eq(100)) }
+      it { expect(rate.prices.last.description).to(eq('Unitemized charges')) }
+      it { expect(rate.total_cents).to(eq(26_294)) }
+    end
+
     context 'with fractions of a cent' do
-      before { response.merge!('AccessorialCharge' => 0.29, 'BaseCharge' => 108.006, 'FuelCharge' => 314.81080000000003) }
+      before do
+        response.merge!('AccessorialCharge' => 0.29, 'BaseCharge' => 108.006, 'FuelCharge' => 314.81080000000003, 'TotalCharge' => 423.11)
+      end
 
       it { expect(rate.prices.map(&:cents)).to(eq([29, 10_801, 31_481, 0])) }
     end

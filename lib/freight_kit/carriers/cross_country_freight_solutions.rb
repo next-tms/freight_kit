@@ -379,6 +379,9 @@ module FreightKit
           prices << Price.new(blame: :api, cents:, description: charge_line_key)
         end
 
+        unitemized_cents = (response['TotalCharge'].to_s.to_d * 100).round.to_i - prices.sum(&:cents)
+        prices << Price.new(blame: :api, cents: unitemized_cents, description: 'Unitemized charges') if unitemized_cents.nonzero?
+
         rate = Rate.new(
           carrier: self,
           carrier_name: name,
