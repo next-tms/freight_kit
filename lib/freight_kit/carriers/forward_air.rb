@@ -21,7 +21,7 @@ module FreightKit
         def mappable_accessorials = DELIVERY_ACCESSORIALS.merge(PICKUP_ACCESSORIALS)
         def maximum_height = Measured::Length.new(105, :inches)
         def maximum_weight = Measured::Weight.new(10_000, :pounds)
-        def minimum_length_for_overlength_fees = Measured::Length.new(6, :feet)
+        def minimum_length_for_overlength_fees = Measured::Length.new(8, :feet)
         def name = 'Forward Air'
         def overlength_fees_require_tariff? = false
         def pickup_number_is_tracking_number? = true
