@@ -90,6 +90,12 @@ module FreightKit
 
       protected
 
+      def dock
+        headquarters = self.class.headquarters
+
+        Location.new(city: headquarters.city, country: ActiveUtils::Country.find('USA'), province: headquarters.region_abbreviation)
+      end
+
       def document(type, tracking_number)
         document_response = DocumentResponse.new(request: { tracking_number:, type: })
         cookies = HTTPClient.cookie_jar
@@ -175,7 +181,7 @@ module FreightKit
 
           location = unless type_code == :delivery_appointment_scheduled
                        city_state = event.downcase.split(text).last.delete(',')
-                       parse_api_city_state(city_state) unless city_state.include?('carrier')
+                       city_state.include?('carrier') ? dock : parse_api_city_state(city_state)
                      end
 
           ShipmentEvent.new(date_time: parse_api_date_time(date_time, location), location:, type_code:)
