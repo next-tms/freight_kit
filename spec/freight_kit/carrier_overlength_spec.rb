@@ -22,6 +22,41 @@ describe FreightKit::Carrier do
 
   let(:empty_tariff) { FreightKit::Tariff.new(overlength_rules: []) }
 
+  describe '#find_rates' do
+    subject(:prices) { rating_carrier.find_rates(shipment:).rates.first.prices }
+
+    let(:rating_carrier) { FreightKit::Carriers::BestOverniteExpress.allocate }
+    let(:shipment) { FreightKit::Shipment.new(packages: [package]) }
+
+    before do
+      rating_carrier.instance_variable_set(:@tariff, covering_tariff)
+      rate = FreightKit::Rate.new(prices: [FreightKit::Price.new(blame: :api, cents: 10_000, description: 'Freight')])
+
+      allow(rating_carrier).to(receive(:build_rate_request))
+      allow(rating_carrier).to(receive(:commit).and_return(FreightKit::RateResponse.new(rates: [rate])))
+    end
+
+    context 'with an overlength package' do
+      let(:package) { build_package(length: 121, quantity: 2) }
+
+      it { expect(prices.map(&:blame)).to(eq(%i[api tariff])) }
+      it { expect(prices.map(&:cents)).to(eq([10_000, 30_000])) }
+    end
+
+    context 'with a package under the overlength threshold' do
+      let(:package) { non_overlength_package }
+
+      it { expect(prices.map(&:cents)).to(eq([10_000])) }
+    end
+
+    context 'when the API prices overlength fees' do
+      let(:rating_carrier) { FreightKit::Carriers::CrossCountryFreightSolutions.allocate }
+      let(:package) { build_package(length: 121) }
+
+      it { expect(prices.map(&:cents)).to(eq([10_000])) }
+    end
+  end
+
   describe '#overlength_fee' do
     subject(:overlength_fee) { carrier.overlength_fee(tariff, package) }
 

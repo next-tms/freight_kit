@@ -424,15 +424,6 @@ module FreightKit
           prices = [Price.new(blame: :api, cents: total_cents - prices.sum(&:cents), description: 'Freight')] + prices
         end
 
-        if self.class.overlength_fees_require_tariff?
-          shipment.packages.each do |package|
-            cents = overlength_fee(tariff, package)
-            next unless cents.positive?
-
-            prices << Price.new(blame: :tariff, cents:, description: 'Overlength fee')
-          end
-        end
-
         transit_days = response.dig(:getquote_response, :return, :service, :days).to_i
 
         # Calculate real transit time based on information we have about the destination service days
