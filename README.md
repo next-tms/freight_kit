@@ -49,7 +49,7 @@ __Note:__ `Carrier`s may extend `Platform`s and override them when their behavio
 |Roadrunner Transportation Services |✓          |✓  |        |       |✓    |      |✓       |
 |Saia                               |           |   |        |✓      |✓    |✓     |✓       |
 |Southeastern Freight Lines         |           |   |        |       |✓    |✓     |        |
-|Tforce Worldwide                   |✓          |✓  |        |✓      |✓    |      |        |
+|Tforce Worldwide                   |✓          |✓  |        |✓      |✓    |✓     |        |
 |Total Transportation & Distribution|✓          |✓  |        |       |✓    |      |✓       |
 |Western Regional Delivery Service  |           |✓  |        |       |     |✓     |✓       |
 
