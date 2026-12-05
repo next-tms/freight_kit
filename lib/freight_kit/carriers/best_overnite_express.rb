@@ -71,6 +71,7 @@ module FreightKit
           'LA': { city: 'Los Angeles', province: 'CA', state: 'CA' },
           'MGUL': { city: 'Denver', province: 'CO', state: 'CO' },
           'PDX': { city: 'Portland', province: 'OR', state: 'OR' },
+          'RED': { city: 'Redding', province: 'CA', state: 'CA' },
           'SAC': { city: 'Sacramento', province: 'CA', state: 'CA' },
           'SJ': { city: 'San Jose', province: 'CA', state: 'CA' },
           'SLC': { city: 'Salt Lake City', province: 'UT', state: 'UT' }
