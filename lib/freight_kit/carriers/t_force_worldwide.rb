@@ -148,22 +148,25 @@ module FreightKit
             bol: 'connectapi.tfwwi.com',
             pickup: 'connectapi.tfwwi.com',
             pod: 'rrd.mercurygate.net',
-            quote: 'connectapi.tfwwi.com'
+            quote: 'connectapi.tfwwi.com',
+            search: 'connectapi.tfwwi.com'
           },
           staging: {
             bol: 'connectapi-stage.tfwwi.com',
             pickup: 'connectapi-stage.tfwwi.com',
             pod: 'rrd.mercurygate.net',
-            quote: 'connectapi-stage.tfwwi.com'
+            quote: 'connectapi-stage.tfwwi.com',
+            search: 'connectapi-stage.tfwwi.com'
           }
         },
         endpoints: {
           bol: '/services/api/v1/Shipment/documentExtract?primaryReferenceBol=%TRACKING_NUMBER%',
           pickup: '/services/api/v1/Shipment/Import',
           pod: '/MercuryGate/login/mgLogin.jsp?inline=true',
-          quote: '/services/api/v1/RateShop/RateRequest'
+          quote: '/services/api/v1/RateShop/RateRequest',
+          search: '/services/api/v1/Shipment/Tracking'
         },
-        methods: { bol: :get, pickup: :post, pod: :get, quote: :post }
+        methods: { bol: :get, pickup: :post, pod: :get, quote: :post, search: :get }
       }.freeze
       JSON_HEADERS = { Accept: 'application/json', 'Content-Type': 'application/json', charset: 'utf-8' }.freeze
       SERVICE_CODES = {
@@ -578,6 +581,18 @@ module FreightKit
         rate_response
       end
 
+      # @param value [String, nil] A location, e.g. "Wickliffe, KY 42087".
+      # @return [Location, nil] Without a postal code, `nil`.
+      def parse_location(value)
+        city, state_postal_code = value.to_s.split(',', 2).map(&:squish)
+        province, postal_code = state_postal_code.to_s.split
+        return if postal_code.blank?
+
+        country = postal_code.match?(/[a-z]/i) ? 'CA' : 'US'
+
+        Location.new(city: city&.titleize, country: ActiveUtils::Country.find(country), postal_code:, province:)
+      end
+
       def parse_response(response)
         case response.code
         when 204
@@ -596,6 +611,35 @@ module FreightKit
       end
 
       def request_url(action) = "https://#{API.dig(:domains, :production, action)}#{API.dig(:endpoints, action)}"
+
+      # Searches the reference as a primary reference BOL and a PO.
+      #
+      # @note The API answers searches that find nothing with HTTP 204 or 404. Tracking numbers are primary reference
+      #   BOLs, and the carrier's PRO is a reference.
+      # @see Carrier#search_reference
+      def search_reference(reference, **)
+        %i[primaryReferenceBol poNumber].flat_map do |key|
+          request = save_request(headers: build_headers, method: :get, url: "#{request_url(:search)}?#{{ key => reference }.to_query}")
+          response = commit(request)
+          next [] if response.code == 404
+
+          Array.wrap(parse_response(response).presence).filter_map do |tracking|
+            next if tracking['PrimaryReferenceBol'].blank?
+
+            weight = tracking['Weight'].to_s[/[\d.]+/]
+
+            SearchResult.new(
+              delivered_on: tracking['ActualDeliveryDate'].presence&.then { |value| ::Date.strptime(value, '%m/%d/%Y') },
+              destination: parse_location(tracking['Destination']),
+              origin: parse_location(tracking['Origin']),
+              picked_up_on: tracking['ActualPickupDate'].presence&.then { |value| ::Date.strptime(value, '%m/%d/%Y') },
+              references: { other: tracking.values_at('ProNumber', 'ShipmentReferenceNumber'), po_number: tracking['PoNumber'] },
+              tracking_number: tracking['PrimaryReferenceBol'],
+              weight: (Measured::Weight.new(weight.to_d, :pounds) if weight)
+            )
+          end
+        end
+      end
 
       # Tracking
     end
