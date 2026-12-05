@@ -95,10 +95,9 @@ module FreightKit
 
         def maximum_height = Measured::Length.new(105, :inches)
         def maximum_weight = Measured::Weight.new(10_000, :pounds)
-        def minimum_length_for_overlength_fees = Measured::Length.new(12, :feet)
+        def minimum_length_for_overlength_fees = Measured::Length.new(8, :feet)
         def name = 'STG'
         def overlength_fees_require_tariff? = false
-        def rates_with_excessive_length_fees? = false
         def scac = 'FCSY'
         def services = %i[standard]
 
@@ -152,8 +151,8 @@ module FreightKit
           when (96..143) then builder << 'XTRM8'
           when (144..191) then builder << 'XTRM12'
           when (192..239) then builder << 'XTRM16'
-          when (240..311) then builder << 'XTRM20'
-          when (312..) then builder << 'XTRM27'
+          when (240..323) then builder << 'XTRM20'
+          when (324..) then builder << 'XTRM27'
           end
         end
       end

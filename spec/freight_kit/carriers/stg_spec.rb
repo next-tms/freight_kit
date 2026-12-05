@@ -13,6 +13,8 @@ describe FreightKit::Carriers::STG do
   it { expect(described_class).to(be_find_rates_implemented) }
   it { expect(described_class).not_to(be_find_rates_with_declared_value) }
   it { expect(described_class).not_to(be_pickup_number_is_tracking_number) }
+  it { expect(described_class).to(be_rates_with_excessive_length_fees) }
+  it { expect(described_class.minimum_length_for_overlength_fees).to(eq(Measured::Length.new(8, :feet))) }
   it { expect(described_class.required_credential_types).to(eq(%i[api])) }
 
   describe '#build_calculated_accessorials' do
@@ -33,6 +35,20 @@ describe FreightKit::Carriers::STG do
       end
 
       it { is_expected.to(include('AMAZON')) }
+    end
+
+    context 'with a 26-foot package' do
+      let(:destination) { FreightKit::Location.new(country: ActiveUtils::Country.find('US'), postal_code: '90046') }
+      let(:package) { FreightKit::Package.new(480, { length: 312, width: 40, height: 40 }, :pallet, units: :imperial, quantity: 1) }
+
+      it { is_expected.to(include('XTRM20')) }
+    end
+
+    context 'with a 27-foot package' do
+      let(:destination) { FreightKit::Location.new(country: ActiveUtils::Country.find('US'), postal_code: '90046') }
+      let(:package) { FreightKit::Package.new(480, { length: 324, width: 40, height: 40 }, :pallet, units: :imperial, quantity: 1) }
+
+      it { is_expected.to(include('XTRM27')) }
     end
 
     context 'with another destination' do
