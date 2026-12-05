@@ -74,14 +74,11 @@ module FreightKit
       # @return [String, nil]
       def legal_name = nil
 
-      # The package's longest horizontal dimension (length or width), as a
-      # Measured::Length so comparisons stay unit-agnostic.
+      # The package's longest horizontal dimension (length or width), rounded up to a whole inch as carriers measure it.
       #
       # @param package [FreightKit::Package]
       # @return [Measured::Length]
-      def longest_dimension(package)
-        [Measured::Length.new(package.length(:inches), :inches), Measured::Length.new(package.width(:inches), :inches)].max
-      end
+      def longest_dimension(package) = Measured::Length.new([package.length(:inches), package.width(:inches)].max.ceil, :inches)
 
       # FreightKit accessorials the carrier prices, mapped to the carrier's codes.
       # @return [Hash{Symbol => Object}]

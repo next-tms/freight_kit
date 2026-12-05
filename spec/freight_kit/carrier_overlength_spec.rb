@@ -74,6 +74,13 @@ describe FreightKit::Carrier do
       it { is_expected.to(eq(0)) }
     end
 
+    context 'with a package that rounds up to the overlength threshold' do
+      let(:package) { build_package(length: 95.5) }
+      let(:tariff) { covering_tariff }
+
+      it { is_expected.to(eq(15_000)) }
+    end
+
     context 'with multiple covered overlength packages' do
       let(:package) { build_package(length: 121, quantity: 3) }
       let(:tariff) { covering_tariff }
