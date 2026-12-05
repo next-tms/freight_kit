@@ -170,7 +170,7 @@ module FreightKit
         accessorials << { Code: 'HAZMAT', Factor: 1 } if shipment.hazmat?
 
         shipment.packages.each do |package|
-          length = longest_dimension(package).value.ceil
+          length = longest_dimension(package).value.to_i
           next if length < self.class.minimum_length_for_overlength_fees.convert_to(:inches).value
 
           package.quantity.times { accessorials << { Code: 'EXLEN', Factor: length } }
