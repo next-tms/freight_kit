@@ -25,7 +25,6 @@ module FreightKit
         def name = 'Forward Air'
         def overlength_fees_require_tariff? = false
         def pickup_number_is_tracking_number? = true
-        def rates_with_excessive_length_fees? = false
         def required_credential_types = %i[api]
         def requirements = %i[credentials]
         def scac = 'FWDA'
