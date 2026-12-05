@@ -156,11 +156,12 @@ module FreightKit
 
       API = {
         domain: 'www.sefl.com',
-        endpoints: { rates: '/webconnect/ratequotes/rest/submitQuote' },
-        methods: { get_rate: :get, rates: :post },
+        endpoints: { rates: '/webconnect/ratequotes/rest/submitQuote', search: '/webconnect/tracing' },
+        methods: { get_rate: :get, rates: :post, search: :get },
         use_ssl: false
       }.freeze
       JSON_HEADERS = { Accept: 'application/json', charset: 'utf-8', 'Content-Type' => 'application/x-www-form-urlencoded' }.freeze
+      SEARCH_TYPES = ['BL', 'PO'].freeze
 
       # Documents
 
@@ -314,6 +315,24 @@ module FreightKit
         end
       end
 
+      # @param element [Nokogiri::XML::Element, nil] A date, e.g. "05/04/2023".
+      # @return [Date, nil]
+      def parse_date(element) = element&.text.presence&.then { |value| ::Date.strptime(value, '%m/%d/%Y') }
+
+      def parse_location(element)
+        return if element.nil?
+
+        postal_code = element.at('zip')&.text.presence
+        country = postal_code.to_s.match?(/[a-z]/i) ? 'CA' : 'US'
+
+        Location.new(
+          city: element.at('city')&.text.presence&.titleize,
+          country: ActiveUtils::Country.find(country),
+          postal_code:,
+          province: element.at('state')&.text.presence
+        )
+      end
+
       def parse_rate_response(shipment:, response:, tries: 0)
         rate_response = RateResponse.new(request: last_request, response:)
 
@@ -436,6 +455,42 @@ module FreightKit
       end
 
       # Tracking
+
+      # Searches the reference as a BOL and PO, with the origin's postal code, or else the destination's.
+      #
+      # @note Without MySEFL credentials, results leave out references.
+      # @see Carrier#search_reference
+      def search_reference(reference, destination:, origin:, **)
+        postal_code = [origin, destination].filter_map { |location| location&.postal_code.presence }.first&.delete(' ')&.split('-')&.first
+        return [] if postal_code.nil?
+
+        credential = fetch_credential(:api)
+        query = { output: 'XML', Password: credential.password, RefNum1: reference, Username: credential.username, ZipCode: postal_code }
+
+        SEARCH_TYPES.flat_map do |type|
+          url = "#{build_url(:search)}?#{query.merge(Type: type).to_query}"
+          request = save_request(headers: { Accept: 'application/xml' }, method: :get, url:)
+          response = commit(request)
+          raise HTTPError.new(body: response.body, code: response.code) unless response.code == 200
+
+          Nokogiri::XML(response.body).xpath('//pro').filter_map do |pro|
+            tracking_number = pro.at('proNumber')&.text.presence
+            next if tracking_number.nil?
+
+            weight = pro.at('weight')&.text.presence
+
+            SearchResult.new(
+              delivered_on: parse_date(pro.at('deliveryDate')),
+              destination: parse_location(pro.at('consignee')),
+              origin: parse_location(pro.at('shipper')),
+              picked_up_on: parse_date(pro.at('pickupDate')),
+              references: { bol_number: pro.at('billOfLadingNumber')&.text, po_number: pro.at('purchaseOrderNumber')&.text },
+              tracking_number:,
+              weight: (Measured::Weight.new(weight.to_d, :pounds) if weight)
+            )
+          end
+        end
+      end
     end
   end
 end

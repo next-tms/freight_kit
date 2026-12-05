@@ -48,7 +48,7 @@ __Note:__ `Carrier`s may extend `Platform`s and override them when their behavio
 |RE Logistics                       |✓          |✓  |✓       |✓      |✓    |✓     |✓       |
 |Roadrunner Transportation Services |✓          |✓  |        |       |✓    |      |✓       |
 |Saia                               |           |   |        |✓      |✓    |✓     |✓       |
-|Southeastern Freight Lines         |           |   |        |       |✓    |      |        |
+|Southeastern Freight Lines         |           |   |        |       |✓    |✓     |        |
 |Tforce Worldwide                   |✓          |✓  |        |✓      |✓    |      |        |
 |Total Transportation & Distribution|✓          |✓  |        |       |✓    |      |✓       |
 |Western Regional Delivery Service  |           |✓  |        |       |     |      |✓       |
