@@ -13,6 +13,8 @@ describe FreightKit::Carriers::STG do
   it { expect(described_class).to(be_find_rates_implemented) }
   it { expect(described_class).not_to(be_find_rates_with_declared_value) }
   it { expect(described_class).not_to(be_pickup_number_is_tracking_number) }
+  it { expect(described_class).to(be_rates_with_excessive_length_fees) }
+  it { expect(described_class.minimum_length_for_overlength_fees).to(eq(Measured::Length.new(8, :feet))) }
   it { expect(described_class.required_credential_types).to(eq(%i[api])) }
 
   describe '#build_calculated_accessorials' do

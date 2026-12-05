@@ -95,10 +95,9 @@ module FreightKit
 
         def maximum_height = Measured::Length.new(105, :inches)
         def maximum_weight = Measured::Weight.new(10_000, :pounds)
-        def minimum_length_for_overlength_fees = Measured::Length.new(12, :feet)
+        def minimum_length_for_overlength_fees = Measured::Length.new(8, :feet)
         def name = 'STG'
         def overlength_fees_require_tariff? = false
-        def rates_with_excessive_length_fees? = false
         def scac = 'FCSY'
         def services = %i[standard]
 
