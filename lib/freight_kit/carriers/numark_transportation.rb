@@ -59,7 +59,10 @@ module FreightKit
       EVENTS = Platforms::TheGreatInformationFactory::EVENTS.deep_merge(
         locations: {
           '45': { city: 'Fresno', province: 'CA', state: 'CA' },
-          '85': { city: 'Vernon', province: 'CA', state: 'CA' }
+          '55': { city: 'Stockton', province: 'CA', state: 'CA' },
+          '75': { city: 'San Leandro', province: 'CA', state: 'CA' },
+          '85': { city: 'Vernon', province: 'CA', state: 'CA' },
+          '96': { city: 'Phoenix', province: 'AZ', state: 'AZ' }
         }
       ).freeze
 
