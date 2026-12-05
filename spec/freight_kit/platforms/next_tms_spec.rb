@@ -239,6 +239,7 @@ describe FreightKit::Platforms::NextTMS do
     it { expect(search_response.result).to(have_attributes(delivered_on: Date.new(2026, 10, 30), tracking_number: '1234')) }
     it { expect(search_response.result.references).to(eq(bol_number: ['BOL1'], po_number: ['68408'], tracking_number: ['1234', 'PRO1'])) }
     it { expect(variables[:filter][:or]).to(include({ customer_reference_eq: '68408' }, { shipper_bol_eq: '68408' })) }
+    it { expect(variables[:filter][:or]).to(include({ pickup_confirmation_eq: '68408' })) }
 
     context 'with a reference that can be a load ID' do
       subject(:search_response) { carrier.find_shipment(origin: freight.origin, references: ['68408']) }
@@ -372,10 +373,6 @@ describe FreightKit::Platforms::NextTMS do
 
     it { expect(carrier.find_tracking_info('1234').error).to(be_a(FreightKit::ShipmentNotFoundError)) }
     it { expect(carrier.valid_tracking_number?('1234')).to(be(false)) }
-  end
-
-  describe '#find_tracking_number_from_pickup_number' do
-    it { expect(carrier.find_tracking_number_from_pickup_number('1234', Date.current)).to(eq('1234')) }
   end
 
   describe '#valid_tracking_number?' do
