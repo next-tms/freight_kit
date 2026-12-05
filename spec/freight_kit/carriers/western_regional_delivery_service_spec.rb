@@ -13,6 +13,7 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
   it { expect(described_class.required_credential_types).to(eq(%i[website])) }
 
   context 'with the website' do
+    let(:arrived_note) { 'Arrived FULLERTON, CA' }
     let(:carrier) { described_class.new([FreightKit::Credential.new(type: :website, username: 'user', password: 'pass')]) }
     let(:delivered_at) { '11/16/2026 10:30:00 AM' }
     let(:document_count) { 3 }
@@ -28,7 +29,7 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
         <span id="cphMain_lblConsCSZ">RIVERTON, UT 84065</span>
         <table id="cphMain_grvLogNotes">
           <tr><th>Date</th><th>Notes</th></tr>
-          <tr><td>11/10/2026 8:23:06 PM</td><td>Arrived FULLERTON, CA</td></tr>
+          <tr><td>11/10/2026 8:23:06 PM</td><td>#{arrived_note}</td></tr>
           <tr><td>11/11/2026 12:00:00 AM</td><td>Estimated Delivery Date</td></tr>
           <tr><td>11/16/2026 10:30:00 AM</td><td>Delivered RIVERTON UT</td></tr>
         </table>
@@ -68,8 +69,15 @@ describe FreightKit::Carriers::WesternRegionalDeliveryService do
 
       it { expect(tracking_response.destination).to(have_attributes(city: 'Riverton', postal_code: '84065', province: 'UT')) }
       it { expect(tracking_response.origin).to(have_attributes(city: 'Hacienda Heights', postal_code: '91745', province: 'CA')) }
+      it { expect(tracking_response.shipment_events.first.location).to(have_attributes(city: 'Fullerton', province: 'CA')) }
       it { expect(tracking_response.shipment_events.map(&:type_code)).to(eq(%i[arrived_at_terminal delivered])) }
       it { expect(tracking_response.status).to(eq(:delivered)) }
+
+      context 'with the shipment at the carrier dock' do
+        let(:arrived_note) { 'Arrived at Carrier Dock' }
+
+        it { expect(tracking_response.shipment_events.first.location).to(have_attributes(city: 'Fullerton', province: 'CA')) }
+      end
 
       context 'without the shipment' do
         let(:results) { '' }
