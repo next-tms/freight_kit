@@ -34,5 +34,11 @@ describe FreightKit::Carriers::CrossCountryFreightSolutions do
 
     it { expect(rate.prices.map(&:description)).to(eq(['AccessorialCharge', 'BaseCharge', 'FuelCharge', 'HighCostCharge'])) }
     it { expect(rate.total_cents).to(eq(26_194)) }
+
+    context 'with fractions of a cent' do
+      before { response.merge!('AccessorialCharge' => 0.29, 'BaseCharge' => 108.006, 'FuelCharge' => 314.81080000000003) }
+
+      it { expect(rate.prices.map(&:cents)).to(eq([29, 10_801, 31_481, 0])) }
+    end
   end
 end
