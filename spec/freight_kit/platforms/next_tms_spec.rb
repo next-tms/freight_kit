@@ -227,6 +227,32 @@ describe FreightKit::Platforms::NextTMS do
     end
   end
 
+  describe '#find_shipment' do
+    subject(:search_response) { carrier.find_shipment(origin: freight.origin, references: { bol_number: 'BOL1', po_number: '68408' }) }
+
+    let(:shipment) { super().merge(customer_reference: '68408', pickup_on: '2026-10-28', shipper_bol: 'BOL1') }
+
+    before { search_response }
+
+    it { expect(search_response.error).to(be_nil) }
+    it { expect(search_response.result).to(have_attributes(matched_references: ['BOL1', '68408'], picked_up_on: Date.new(2026, 10, 28))) }
+    it { expect(search_response.result).to(have_attributes(delivered_on: Date.new(2026, 10, 30), tracking_number: '1234')) }
+    it { expect(search_response.result.references).to(eq(bol_number: ['BOL1'], po_number: ['68408'], tracking_number: ['1234', 'PRO1'])) }
+    it { expect(variables[:filter][:or]).to(include({ customer_reference_eq: '68408' }, { shipper_bol_eq: '68408' })) }
+
+    context 'with a reference that can be a load ID' do
+      subject(:search_response) { carrier.find_shipment(origin: freight.origin, references: ['68408']) }
+
+      it { expect(variables[:filter][:or]).to(include({ load_id_eq: 68_408 })) }
+    end
+
+    context 'with another shipper' do
+      subject(:search_response) { carrier.find_shipment(origin: freight.destination, references: ['68408']) }
+
+      it { expect(search_response.error).to(be_a(FreightKit::ShipmentNotFoundError)) }
+    end
+  end
+
   describe '#find_tracking_info' do
     subject(:tracking_response) { carrier.find_tracking_info('1234') }
 
