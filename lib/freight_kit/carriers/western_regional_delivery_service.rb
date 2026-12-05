@@ -19,6 +19,8 @@ module FreightKit
           [Contact.new(department: 'Main', id: '5b751746-c141-4fa7-b841-370845f83a96', phone: '+17146832300')]
         end
 
+        def find_shipment_public? = true
+
         def headquarters
           Address.new(
             city: 'Fullerton',

@@ -49,6 +49,11 @@ module FreightKit
       # @return [Boolean]
       def find_shipment_implemented? = implemented?(:search_reference)
 
+      # Whether {#find_shipment} searches a public page without the account's credentials. A public search finds any
+      # shipper's shipments, so it is not for automatic lookups.
+      # @return [Boolean]
+      def find_shipment_public? = false
+
       # The carrier's main office, from its public FMCSA registration.
       # @return [FreightKit::Address, nil]
       def headquarters = nil

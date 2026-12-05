@@ -36,6 +36,7 @@ describe FreightKit::Carrier do
 
     it { expect(carrier.class.find_shipment_implemented?).to(be(true)) }
     it { expect(described_class.find_shipment_implemented?).to(be(false)) }
+    it { expect(described_class.find_shipment_public?).to(be(false)) }
     it { expect(search_response.candidates.map(&:tracking_number)).to(eq(['5056493'])) }
     it { expect(search_response.error).to(be_nil) }
     it { expect(search_response.result).to(have_attributes(matched_references: ['68408', 'BOL1'], tracking_number: '5056493')) }
