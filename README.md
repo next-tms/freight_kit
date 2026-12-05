@@ -45,7 +45,7 @@ __Note:__ `Carrier`s may extend `Platform`s and override them when their behavio
 |Numark Transportation              |✓          |✓  |        |✓      |✓    |      |✓       |
 |OnTrac                             |           |   |        |       |✓    |      |        |
 |Peninsula Truck Lines              |           |   |        |       |✓    |      |        |
-|RE Logistics                       |✓          |✓  |✓       |✓      |✓    |      |✓       |
+|RE Logistics                       |✓          |✓  |✓       |✓      |✓    |✓     |✓       |
 |Roadrunner Transportation Services |✓          |✓  |        |       |✓    |      |✓       |
 |Saia                               |           |   |        |✓      |✓    |      |✓       |
 |Southeastern Freight Lines         |           |   |        |       |✓    |      |        |
