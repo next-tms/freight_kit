@@ -375,7 +375,7 @@ module FreightKit
           charge_line = response[charge_line_key]
           next unless charge_line
 
-          cents = (charge_line.to_f * 100).to_i
+          cents = (charge_line.to_s.to_d * 100).round.to_i
           prices << Price.new(blame: :api, cents:, description: charge_line_key)
         end
 
