@@ -37,6 +37,20 @@ describe FreightKit::Carriers::STG do
       it { is_expected.to(include('AMAZON')) }
     end
 
+    context 'with a 26-foot package' do
+      let(:destination) { FreightKit::Location.new(country: ActiveUtils::Country.find('US'), postal_code: '90046') }
+      let(:package) { FreightKit::Package.new(480, { length: 312, width: 40, height: 40 }, :pallet, units: :imperial, quantity: 1) }
+
+      it { is_expected.to(include('XTRM20')) }
+    end
+
+    context 'with a 27-foot package' do
+      let(:destination) { FreightKit::Location.new(country: ActiveUtils::Country.find('US'), postal_code: '90046') }
+      let(:package) { FreightKit::Package.new(480, { length: 324, width: 40, height: 40 }, :pallet, units: :imperial, quantity: 1) }
+
+      it { is_expected.to(include('XTRM27')) }
+    end
+
     context 'with another destination' do
       let(:destination) do
         FreightKit::Location.new(

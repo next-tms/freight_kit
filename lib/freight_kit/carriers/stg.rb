@@ -151,8 +151,8 @@ module FreightKit
           when (96..143) then builder << 'XTRM8'
           when (144..191) then builder << 'XTRM12'
           when (192..239) then builder << 'XTRM16'
-          when (240..311) then builder << 'XTRM20'
-          when (312..) then builder << 'XTRM27'
+          when (240..323) then builder << 'XTRM20'
+          when (324..) then builder << 'XTRM27'
           end
         end
       end
