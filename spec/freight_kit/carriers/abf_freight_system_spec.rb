@@ -209,6 +209,30 @@ describe FreightKit::Carriers::ABFFreightSystem do
     end
   end
 
+  describe '#parse_rate_response' do
+    subject(:rates) { carrier.__send__(:parse_rate_response, shipment: nil, response:).rates }
+
+    let(:response) do
+      {
+        advertisedduedate: '2026-12-08',
+        charge: '250.00',
+        guaranteedoptions: {
+          option: [
+            { guaranteedbytime: '1700', guaranteedcharge: '300.00', guaranteeddeldate: '2026-12-08' },
+            { guaranteedbytime: '1200', guaranteedcharge: '320.00', guaranteeddeldate: '2026-12-08' }
+          ]
+        },
+        includedcharges: { overdimension: nil },
+        numerrors: '0',
+        quoteid: 'LFC4NS3386',
+        shipdate: '2026-12-04'
+      }
+    end
+
+    it { expect(rates.map(&:service_name)).to(eq(%i[standard guaranteed_ltl guaranteed_ltl_am])) }
+    it { expect(rates.map(&:transit_days)).to(all(be(2))) }
+  end
+
   describe '#pod' do
     subject(:document_response) { carrier.pod(pro) }
 
