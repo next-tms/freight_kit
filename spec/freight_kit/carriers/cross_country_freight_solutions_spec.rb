@@ -164,5 +164,36 @@ describe FreightKit::Carriers::CrossCountryFreightSolutions do
 
       it { is_expected.to(be_a(FreightKit::InvalidCredentialsError)) }
     end
+
+    context 'when the lane is not accepted' do
+      subject(:error) { described_class.allocate.__send__(:parse_rate_response, shipment: nil, response:).error }
+
+      let(:message) { 'We do not accept shipments from 91745 to 94545 at this time; please call Customer Service for assistance.' }
+
+      before do
+        response.merge!(
+          {
+            'AccessorialCharge' => 0.0,
+            'BaseCharge' => 0.0,
+            'EarliestDeliveryDate' => '2024-08-19T00:00:00-05:00',
+            'FuelCharge' => 0.0,
+            'Message' => message,
+            'TotalCharge' => 0.0
+          }
+        )
+      end
+
+      it { expect(error.message).to(eq(message)) }
+      it { is_expected.to(be_a(FreightKit::UnserviceableError)) }
+    end
+
+    context 'with a zero `TotalCharge` and no message' do
+      subject(:error) { described_class.allocate.__send__(:parse_rate_response, shipment: nil, response:).error }
+
+      before { response.merge!('TotalCharge' => 0.0) }
+
+      it { expect(error.message).to(eq('Cost is zero')) }
+      it { is_expected.to(be_a(FreightKit::ResponseError)) }
+    end
   end
 end
