@@ -382,6 +382,12 @@ module FreightKit
           return rate_response
         end
 
+        unless response['TotalCharge'].to_s.to_d.positive?
+          message = response['Message']
+          rate_response.error = message.present? ? UnserviceableError.new(message) : ResponseError.new('Cost is zero')
+          return rate_response
+        end
+
         estimate_reference = response['QuoteNum']
         expires_at = ::Time.iso8601(response['QuoteExpiryDate'])
 
