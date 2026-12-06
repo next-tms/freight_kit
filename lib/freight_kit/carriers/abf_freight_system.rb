@@ -514,7 +514,7 @@ module FreightKit
         from = ::Time.parse(from).in_time_zone('America/Chicago')
         to = ::Time.parse(to).in_time_zone('America/Chicago')
 
-        (from.business_time_until(to) / 28_800.0).days
+        (from.business_time_until(to) / 28_800.0).round
       end
     end
   end
