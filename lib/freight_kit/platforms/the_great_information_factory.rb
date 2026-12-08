@@ -287,11 +287,12 @@ module FreightKit
         ).call
       end
 
-      def parse_api_date(date)
+      def parse_api_date(date, location)
         return if date.blank?
+        return parse_api_date_time(date, location) if date.match?(/\d:\d{2}/)
 
         local_date = ::Date.strptime(date, '%m/%d/%Y')
-        ::FreightKit::DateTime.new(local_date:)
+        ::FreightKit::DateTime.new(local_date:, location:)
       end
 
       def parse_api_date_time(date_time, location)
@@ -469,17 +470,17 @@ module FreightKit
 
           if comment.starts_with?('delivered')
             api_date = comment.downcase.split('signed')[0].split('on')[1].strip.sub('at ', '')
-            actual_delivery_date = parse_api_date(api_date)
+            actual_delivery_date = parse_api_date(api_date, receiver_location)
           end
         end
 
         shipment_events = []
 
-        ship_time = parse_api_date(mapped_response[:shipdate])
+        ship_time = parse_api_date(mapped_response[:shipdate], shipper_location)
         # Leave this open for modification later
         picked_up_event = ShipmentEvent.new(location: shipper_location, date_time: ship_time, type_code: :picked_up)
 
-        scheduled_delivery_date = parse_api_date(mapped_response[:estdeliverydate])
+        scheduled_delivery_date = parse_api_date(mapped_response[:estdeliverydate], receiver_location)
         tracking_number = response.dig(:tracktrace_response, :return, :pronumber)
 
         api_events = response.dig(:tracktrace_response, :return, :history)
