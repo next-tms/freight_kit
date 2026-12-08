@@ -93,6 +93,7 @@ describe FreightKit::Carriers::STG do
           <destcity>Hatfield</destcity>
           <deststate>PA</deststate>
           <shiphists>
+            <shiphist><histcode>Trailer Departed</histcode><histdate>2026-12-04</histdate><histtime>08:40</histtime><histremarks>En Route</histremarks></shiphist>
             <shiphist><histcode>Trailer Arrived</histcode><histdate>2026-12-02</histdate><histtime>14:48</histtime><histremarks>Unloading Terminal</histremarks></shiphist>
             <shiphist><histcode>Trailer Departed</histcode><histdate>2026-11-21</histdate><histtime>12:00</histtime><histremarks>En Route</histremarks></shiphist>
             <shiphist><histcode>Picked Up</histcode><histdate>2026-11-19</histdate><histtime>12:36</histtime><histremarks>Los Angeles, CA</histremarks></shiphist>
@@ -121,24 +122,30 @@ describe FreightKit::Carriers::STG do
             [:located, 'Yuma'],
             [:located, 'Tucson'],
             [:located, 'Kearny'],
-            [:arrived_at_terminal, 'North Bergen']
+            [:arrived_at_terminal, 'North Bergen'],
+            [:departed, 'North Bergen']
           ]
         )
       )
     end
 
-    it { expect(tracking_response.status).to(eq(:arrived_at_terminal)) }
+    it { expect(tracking_response.shipment_events.last.date_time.date_time_with_zone).to(eq(Time.utc(2026, 12, 4, 13, 40))) }
+    it { expect(tracking_response.status).to(eq(:departed)) }
 
     context 'when the notes request fails' do
       before { allow(FreightKit::HTTPClient).to(receive(:get).with(/boldetail\.htm/, any_args).and_raise(HTTPX::Error)) }
 
-      it { expect(locations).to(eq([[:picked_up, 'Los Angeles'], [:departed, 'Los Angeles'], [:arrived_at_terminal, nil]])) }
+      it do
+        expect(locations).to(eq([[:picked_up, 'Los Angeles'], [:departed, 'Los Angeles'], [:arrived_at_terminal, nil], [:departed, nil]]))
+      end
     end
 
     context 'without notes' do
       let(:notes) { '' }
 
-      it { expect(locations).to(eq([[:picked_up, 'Los Angeles'], [:departed, 'Los Angeles'], [:arrived_at_terminal, nil]])) }
+      it do
+        expect(locations).to(eq([[:picked_up, 'Los Angeles'], [:departed, 'Los Angeles'], [:arrived_at_terminal, nil], [:departed, nil]]))
+      end
     end
   end
 end
