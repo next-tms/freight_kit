@@ -181,6 +181,7 @@ module FreightKit
 
         notes = fetch_notes(tracking_number)
         locate_arrivals(tracking_response.shipment_events, notes)
+        locate_departures(tracking_response.shipment_events)
 
         shipment_events = tracking_response.shipment_events + parse_located_events(notes)
         if shipment_events.all? { |event| event.date_time&.date_time_with_zone }
@@ -205,6 +206,20 @@ module FreightKit
 
           event.location = parse_api_city_state(terminal[:city_state])
           event.date_time = ::FreightKit::DateTime.new(local_date_time:, location: event.location)
+        end
+      end
+
+      def locate_departures(shipment_events)
+        shipment_events.each_cons(2) do |previous, event|
+          next if event.type_code != :departed || event.location.present? || previous.location.blank?
+
+          event.location = previous.location
+          next if event.date_time.blank?
+
+          date_time = event.date_time
+          event.date_time = ::FreightKit::DateTime.new(
+            local_date: date_time.local_date, local_date_time: date_time.local_date_time, location: event.location
+          )
         end
       end
 
