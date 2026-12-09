@@ -83,6 +83,89 @@ describe FreightKit::Carriers::SoutheasternFreightLines do
     end
   end
 
+  describe '#find_rates' do
+    subject(:rate_response) { carrier.find_rates(shipment:) }
+
+    let(:location) { FreightKit::Location.new(city: 'Richmond', country: ActiveUtils::Country.find('US'), postal_code: '23231', province: 'VA') }
+    let(:package) { FreightKit::Package.new(500 * 16, { height: 48, length: 48, width: 40 }, :pallet, quantity: 1, units: :imperial) }
+    let(:pending) { { errorMessage: 'Quote has not yet been processed' } }
+    let(:poll_responses) { polls.map { |body| instance_double(response_class, body: body.to_json, code: 200) } }
+    let(:polls) { [quote] }
+    let(:quote) do
+      {
+        details: [
+          { charges: '500.00', description: 'CLASS 50 ', typeCharge: 'CHG' },
+          { charges: '100.00', description: 'DISCOUNT', typeCharge: 'DSC' },
+          { charges: '400.00', description: 'TOTAL', typeCharge: 'TTL' }
+        ],
+        quoteNumber: '12345',
+        rateQuote: '400.00',
+        transitTime: '2'
+      }
+    end
+    let(:response_class) { FreightKit::HTTPClient::Response }
+    let(:shipment) { FreightKit::Shipment.new(accessorials: [], destination: location, origin: location, packages: [package]) }
+    let(:submit) { { detailQuoteLocation: 'https:\/\/www.sefl.com\/quote\/12345' } }
+    let(:submit_body) { submit.to_json }
+    let(:submit_code) { 200 }
+
+    before do
+      allow(carrier).to(receive(:sleep))
+      allow(FreightKit::HTTPClient).to(receive(:get).and_return(*poll_responses))
+      allow(FreightKit::HTTPClient).to(receive(:post).and_return(instance_double(response_class, body: submit_body, code: submit_code)))
+
+      rate_response
+    end
+
+    it { expect(FreightKit::HTTPClient).to(have_received(:get).with('https://www.sefl.com/quote/12345', anything).once) }
+    it { expect(carrier).not_to(have_received(:sleep)) }
+    it { expect(rate_response.error).to(be_nil) }
+    it { expect(rate_response.rates.first.estimate_reference).to(eq('12345')) }
+    it { expect(rate_response.rates.first.prices.map(&:cents)).to(eq([50_000, -10_000])) }
+    it { expect(rate_response.rates.first.prices.map(&:description)).to(eq(['CLASS 50', 'DISCOUNT'])) }
+    it { expect(rate_response.rates.first.transit_days).to(eq(2)) }
+
+    context 'when the quote is pending' do
+      let(:polls) { [pending, pending, quote] }
+
+      it { expect(carrier).to(have_received(:sleep).with(0.5)) }
+      it { expect(carrier).to(have_received(:sleep).with(1)) }
+      it { expect(carrier).to(have_received(:sleep).twice) }
+      it { expect(rate_response.rates.first.estimate_reference).to(eq('12345')) }
+    end
+
+    context 'when the quote stays pending' do
+      let(:polls) { [pending] }
+
+      it { expect(FreightKit::HTTPClient).to(have_received(:get).exactly(described_class::QUOTE_WAITS.size + 1).times) }
+      it { expect(carrier).to(have_received(:sleep).exactly(described_class::QUOTE_WAITS.size).times) }
+      it { expect(rate_response.error).to(be_a(FreightKit::ResponseError)) }
+      it { expect(rate_response.error.message).to(eq('Quote not ready after 55.5 seconds')) }
+    end
+
+    context 'when the submission is not JSON' do
+      let(:submit_body) { '<html></html>' }
+
+      it { expect(carrier).not_to(have_received(:sleep)) }
+      it { expect(rate_response.error.message).to(eq('Unknown response')) }
+    end
+
+    context 'when the credentials are invalid' do
+      let(:submit_body) { '' }
+      let(:submit_code) { 401 }
+
+      it { expect(FreightKit::HTTPClient).not_to(have_received(:get)) }
+      it { expect(rate_response.error).to(be_a(FreightKit::InvalidCredentialsError)) }
+    end
+
+    context 'when SEFL serves neither point' do
+      let(:submit) { { errorMessage: 'At least one point must be directly serviced by SEFL.' } }
+
+      it { expect(rate_response.error).to(be_a(FreightKit::UnserviceableError)) }
+      it { expect(rate_response.error.message).to(eq('At least one point must be directly serviced')) }
+    end
+  end
+
   describe '#build_rate_request' do
     let(:accessorials) { [] }
     let(:destination) do

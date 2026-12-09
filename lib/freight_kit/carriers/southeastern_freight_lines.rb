@@ -161,6 +161,7 @@ module FreightKit
         use_ssl: false
       }.freeze
       JSON_HEADERS = { Accept: 'application/json', charset: 'utf-8', 'Content-Type' => 'application/x-www-form-urlencoded' }.freeze
+      QUOTE_WAITS = Array.new(10) { |i| [0.5 * (2**i), 8].min }.freeze
       SEARCH_TYPES = ['BL', 'PO'].freeze
 
       # Documents
@@ -333,125 +334,78 @@ module FreightKit
         )
       end
 
-      def parse_rate_response(shipment:, response:, tries: 0)
-        rate_response = RateResponse.new(request: last_request, response:)
+      # @param response [HTTPClient::Response] From `submitQuote` or a `detailQuoteLocation` poll.
+      # @return [Hash] With an `errorMessage` while the quote is pending.
+      # @raise [InvalidCredentialsError, ResponseError, UnserviceableError]
+      def parse_quote_response(response)
+        raise InvalidCredentialsError if response.code == 401
 
-        # Used begin rescue block's retry instead.
-        # if tries > 10
-        #   rate_response.error = ResponseError.new("Timeout after #{tries * 5} seconds")
-        #   return rate_response
-        # end
-
-        if response.body.blank?
-          rate_response.error = InvalidCredentialsError if response.code == 401
-
-          rate_response.error = ResponseError.new('Unknown response') if rate_response.error.blank?
-          return rate_response
-        end
-
-        begin
-          response = JSON.parse(response.body)
+        data = begin
+          JSON.parse(response.body.to_s)
         rescue JSON::ParserError
-          sleep(5)
-          if tries > 10
-            rate_response.error = ResponseError.new("Timeout after #{tries * 5} seconds")
-            return rate_response
-          end
-
-          tries += 1
-          retry
+          nil
         end
+        raise ResponseError, 'Unknown response' unless data.is_a?(Hash) && data.present?
 
-        error = response['errorMessage']
+        error = data['errorMessage']
+        return data if error.blank? || error.downcase.include?('not yet been processed')
+        raise UnserviceableError, error.sub(' by SEFL.', '') if error.include?('one point must be directly serviced')
 
-        if error.present?
-          rate_response.error = UnserviceableError.new(error.sub(' by SEFL.', '')) if error.include?('one point must be directly serviced')
+        raise ResponseError, error
+      end
 
-          rate_response.error = ResponseError.new(error) if rate_response.error.blank?
-          return rate_response
-        end
+      def parse_rate_response(shipment:, response:)
+        rate_response = RateResponse.new(request: last_request, response:)
+        quote_url = parse_quote_response(response)['detailQuoteLocation']
+        raise ResponseError, 'Unknown response' if quote_url.blank?
 
-        url = response['detailQuoteLocation'].gsub('\\', '')
-        request = build_request(:get_rate, url:)
+        quote = poll_quote(quote_url.delete('\\'))
+        raise ResponseError, 'Cost is empty' if quote['rateQuote'].blank?
 
-        tries = 0
-
-        until tries > 10
-          save_request(request)
-          response = commit(request)
-
-          if response.body.blank?
-            rate_response.error = InvalidCredentialsError if response.code == 401
-
-            rate_response.error = ResponseError.new('Unknown response') if rate_response.error.blank?
-            return rate_response
-          end
-
-          response = JSON.parse(response.body)
-
-          if response.blank?
-            rate_response.error = ResponseError.new('Unknown response')
-            return rate_response
-          end
-
-          error = response['errorMessage']
-
-          if error.present?
-            if error.downcase.include?('not yet been processed')
-              sleep(5)
-              tries += 1
-              next
-            else
-              rate_response.error = ResponseError.new(error)
-              return rate_response
-            end
-          end
-
-          tries = 50
-        end
-
-        if response['rateQuote'].blank?
-          rate_response.error = ResponseError.new('Cost is empty')
-          return rate_response
-        end
-
-        estimate_reference = response['quoteNumber']
-        transit_days = response['transitTime'].to_i
-
-        details = response['details']
-        prices = []
-
-        # return details
-
-        details.each do |detail|
+        prices = quote['details'].to_a.filter_map do |detail|
           next if detail['typeCharge'].include?('TTL') || detail['typeCharge'].include?('NFC')
 
-          cents = detail['charges'].squish
-          cents = cents.blank? ? 0 : (cents.to_f * 100).to_i
+          cents = (detail['charges'].to_s.squish.to_f * 100).to_i
           next if cents.zero?
 
-          description = detail['description'].squish
-
           cents *= -1 if detail['description'].include?('DISCOUNT')
-
-          prices << Price.new(blame: :api, cents:, description:)
+          Price.new(blame: :api, cents:, description: detail['description'].squish)
         end
 
-        rate = Rate.new(
-          carrier: self,
-          carrier_name: name,
-          currency: 'USD',
-          estimate_reference:,
-          scac:,
-          service_name: :standard,
-          shipment:,
-          prices:,
-          transit_days:,
-          with_excessive_length_fees: rates_with_excessive_length_fees?
-        )
-
-        rate_response.rates = [rate]
+        rate_response.rates = [
+          Rate.new(
+            carrier: self,
+            carrier_name: name,
+            currency: 'USD',
+            estimate_reference: quote['quoteNumber'],
+            scac:,
+            service_name: :standard,
+            shipment:,
+            prices:,
+            transit_days: quote['transitTime'].to_i,
+            with_excessive_length_fees: rates_with_excessive_length_fees?
+          )
+        ]
         rate_response
+      rescue Error => e
+        rate_response.error = e
+        rate_response
+      end
+
+      # SEFL rates a submitted quote in the background, so the quote is polled after each of {QUOTE_WAITS}.
+      #
+      # @raise [ResponseError] When the quote is still pending after the last wait.
+      def poll_quote(url)
+        request = build_request(:get_rate, url:)
+
+        [*QUOTE_WAITS, nil].each do |seconds|
+          quote = parse_quote_response(commit(request))
+          return quote if quote['errorMessage'].blank?
+
+          sleep(seconds) if seconds
+        end
+
+        raise ResponseError, "Quote not ready after #{QUOTE_WAITS.sum} seconds"
       end
 
       # Tracking
