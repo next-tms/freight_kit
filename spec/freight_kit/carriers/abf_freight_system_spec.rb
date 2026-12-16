@@ -231,6 +231,16 @@ describe FreightKit::Carriers::ABFFreightSystem do
 
     it { expect(rates.map(&:service_name)).to(eq(%i[standard guaranteed_ltl guaranteed_ltl_am])) }
     it { expect(rates.map(&:transit_days)).to(all(be(2))) }
+
+    { '3' => FreightKit::ResponseError, '93' => FreightKit::InvalidCredentialsError }.each do |code, error|
+      context "with error code #{code}" do
+        subject(:rate_response) { carrier.__send__(:parse_rate_response, shipment: nil, response:) }
+
+        let(:response) { { error: { errorcode: code, errormessage: 'Oops' }, numerrors: '1' } }
+
+        it { expect(rate_response.error).to(be_a(error).and(have_attributes(message: 'Oops'))) }
+      end
+    end
   end
 
   describe '#pod' do

@@ -185,6 +185,7 @@ module FreightKit
         university_pickup: 'O',
         utility_site_pickup: 'O'
       }.freeze
+      RATE_ERRORS = { '93' => InvalidCredentialsError }.freeze
       XML_HEADERS = { 'Accept' => 'application/xml', 'charset' => 'utf-8', 'Content-Type' => 'application/xml' }.freeze
 
       # Documents
@@ -434,13 +435,10 @@ module FreightKit
       def parse_rate_response(shipment:, response:)
         rate_response = RateResponse.new(request: last_request, response:)
 
-        error_count = response[:numerrors].to_i
-        if error_count.positive?
-          # response.dig(:error, :errorcode).to_i
-
+        if response[:numerrors].to_i.positive?
+          error = response.dig(:error, :errorcode)
           message = response.dig(:error, :errormessage)
-          rate_response.error = ResponseError.new(message)
-          return rate_response
+          return rate_response.tap { |item| item.error = RATE_ERRORS.fetch(error, ResponseError).new(message) }
         end
 
         if response[:charge].blank?
