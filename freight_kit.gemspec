@@ -42,7 +42,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency('StreetAddress', '~> 2.0')
   spec.add_dependency('tzinfo-data', '~> 1.2023', '>= 1.2023.3')
   spec.add_dependency('watir', '>= 7.0', '< 7.4')
-  spec.add_dependency('zeitwerk', '>= 2.6.0', '< 2.8.4')
+  spec.add_dependency('zeitwerk', '>= 2.6.0', '< 2.8.5')
   spec.add_dependency('zstd-ruby', '>= 2.0.10', '< 3') # bundles libzstd >= 1.5.4 (CVE-2022-4899)
 
   spec.required_ruby_version = '>= 3.3.0'
