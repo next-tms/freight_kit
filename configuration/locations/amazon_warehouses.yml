@@ -255,6 +255,9 @@
 - :osm_id: way/1554368145
   :lat: 39.9558148
   :lng: -91.3454862
+- :osm_id: way/1573834165
+  :lat: 34.0613452
+  :lng: -118.19014
 - :osm_id: way/160978410
   :ref: WWI2
   :name: Amazon Delivery WWI2
@@ -342,6 +345,11 @@
 - :osm_id: way/887618630
   :lat: 34.1422359
   :lng: -83.9627273
+- :osm_id: way/904763009
+  :ref: DTP3
+  :name: Amazon DTP3
+  :lat: 28.2010813
+  :lng: -82.538047
 - :osm_id: way/905949813
   :ref: DCS3
   :name: Amazon DCS3
@@ -438,8 +446,8 @@
   :city: Anchorage
   :province: AK
   :postal_code: '99518'
-  :lat: 61.1671025
-  :lng: -149.8698059
+  :lat: 61.1671104
+  :lng: -149.8696029
 - :osm_id: way/116072941
   :ref: WFB1
   :name: Amazon Delivery Station WFB1
@@ -599,6 +607,16 @@
   :postal_code: '85353'
   :lat: 33.4410532
   :lng: -112.2272928
+- :osm_id: way/1309492804
+  :ref: IAZ1
+  :name: Amazon IAZ1
+  :address1: 4660 North Cotton Lane
+  :street_key: 4660 n cotton ln
+  :city: Goodyear
+  :province: AZ
+  :postal_code: '85395'
+  :lat: 33.5014251
+  :lng: -112.4310769
 - :osm_id: way/712122462
   :ref: TUS2
   :name: Amazon TUS2
@@ -2452,6 +2470,16 @@
   :postal_code: '43162'
   :lat: 39.9513254
   :lng: -83.3177745
+- :osm_id: way/1302943523
+  :ref: DCL9
+  :name: Amazon DCL9
+  :address1: 10575 Memphis Avenue
+  :street_key: 10575 memphis ave
+  :city: Brooklyn
+  :province: OH
+  :postal_code: '44144'
+  :lat: 41.4402185
+  :lng: -81.7615745
 - :osm_id: way/947031251
   :ref: OKC5
   :name: Amazon OKC5
